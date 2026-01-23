@@ -15,7 +15,7 @@ import type { AgentState } from "@/lib/websocket-types"
 interface Stage2Props {
   onNext: () => void
   agentState: AgentState | null
-  submitClarificationAnswers: (answers: string[]) => void
+  submitClarificationAnswers: (answers: string) => void
   isConnected: boolean
 }
 
@@ -109,14 +109,13 @@ export function Stage2ClarificationQuestions({ onNext, agentState, submitClarifi
 
     try {
       const answersArray = questions.map((q: any) => answers[q.id || q.question] || "")
-      console.log('[Stage2] Answers array:', answersArray)
+      const answersString = answersArray.join('. ')
+      console.log('[Stage2] Answers string:', answersString)
       console.log('[Stage2] Total answers:', answersArray.length)
       console.log('[Stage2] Questions count:', questions.length)
-      
       // Submit to backend
-      submitClarificationAnswers(answersArray)
-      
-      console.log('[Stage2] ✓ Answers submitted to backend')
+      submitClarificationAnswers(answersString)
+      console.log('[Stage2] ✓ Answers string submitted to backend')
       console.log('[Stage2] → Immediately moving to Stage 3 (Research)')
       console.log('[Stage2] Backend will process in Stage 3 (7-8 minutes)')
       
