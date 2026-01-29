@@ -32,17 +32,47 @@ export interface AgentState {
     }>
   }
   
+  // Support both backend format (variant_id, objective, report_text) and frontend format (concept_id, name, architecture, etc.)
   generated_concepts?: Array<{
-    concept_id: number
-    name: string
-    architecture: string
-    features: string[]
-    cost: string
-    pros: string
-    cons: string
+    // Backend format
+    variant_id?: string  // "A", "B", "C"
+    objective?: string
+    report_text?: string
+    source_keys_used?: any[]
+    
+    // Frontend format (for backward compatibility)
+    concept_id?: number
+    name?: string
+    architecture?: string
+    features?: string[]
+    cost?: string
+    pros?: string
+    cons?: string
     thumbnail_url?: string
     icon?: string
   }>
+  
+  // Concept thumbnails from backend
+  concept_thumbnails?: {
+    concept_1?: string
+    concept_2?: string
+    concept_3?: string
+  }
+  
+  // Backend workflow state
+  start_at?: string  // "user_clarification", "report_structurer", "concept_generation", "concept_selection", etc.
+  clarification_answers?: string
+  required_input?: {
+    clarification_answers?: string
+    selected_concept_index?: string
+    concept_feedback?: string
+    [key: string]: any
+  }
+  next_action?: string
+  meta_info?: {
+    warning?: string
+    [key: string]: any
+  }
   
   generated_images?: Array<{
     image_id: number

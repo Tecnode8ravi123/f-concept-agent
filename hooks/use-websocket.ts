@@ -1,9 +1,8 @@
 "use client"
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { createSession, WebSocketService } from '@/lib/websocket-service'
+import { createSession, WebSocketService } from '@/lib/websocket-api'
 import type { AgentState, ThinkingStep } from '@/lib/websocket-types'
-import { toast } from '@/hooks/use-toast'
 
 export function useWebSocket() {
   const [isConnected, setIsConnected] = useState(false)
@@ -17,39 +16,82 @@ export function useWebSocket() {
 
   const connect = useCallback(async (userInput: string) => {
     try {
-      console.log('[useWebSocket] ══════════════════════════')
       console.log('[useWebSocket] Creating session...')
-      console.log('[useWebSocket] ══════════════════════════')
 
       const sessionData = await createSession(userInput)
       const newSessionId = sessionData.session_id
 
-      console.log('[useWebSocket] Session created:', newSessionId)
+      console.log('[useWebSocket] Session:', newSessionId)
       setSessionId(newSessionId)
 
       const wsService = new WebSocketService(newSessionId)
       wsServiceRef.current = wsService
 
       wsService.onConnected = () => {
-        console.log('[useWebSocket] ✓ WebSocket connected')
+        console.log('[useWebSocket] ✓ Connected')
         setIsConnected(true)
       }
 
       wsService.onDisconnected = () => {
-        console.log('[useWebSocket] ✗ WebSocket disconnected')
+        console.log('[useWebSocket] ✗ Disconnected')
         setIsConnected(false)
       }
 
       wsService.onStateSync = (state: AgentState) => {
-        console.log('[useWebSocket] ━━━━━━━━━━━ STATE SYNC ━━━━━━━━━━━')
-        console.log('[useWebSocket] last_completed_stage:', state.last_completed_stage)
-        console.log('[useWebSocket] pending_user_action:', state.pending_user_action)
-        console.log('[useWebSocket] waiting_for_user:', state.waiting_for_user)
-        console.log('[useWebSocket] clarification_questions:', state.clarification_questions?.length || 0)
-        console.log('[useWebSocket] research_report length:', state.research_report?.length || 0)
-        console.log('[useWebSocket] generated_concepts:', state.generated_concepts?.length || 0)
-        console.log('[useWebSocket] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
-        setAgentState(state)
+        console.log('[useWebSocket] ━━━ STATE SYNC ━━━')
+        console.log('[useWebSocket] Stage:', state.last_completed_stage)
+        console.log('[useWebSocket] Action:', state.pending_user_action)
+        console.log('[useWebSocket] Questions:', state.clarification_questions?.length || 0)
+        console.log('[useWebSocket] Research:', state.research_report?.length || 0)
+        console.log('[useWebSocket] Concepts:', state.generated_concepts?.length || 0)
+        console.log('[useWebSocket] Images:', state.generated_images?.length || 0)
+
+        // ✅ IMPORTANT: Log full concepts array to debug
+        if (state.generated_concepts && state.generated_concepts.length > 0) {
+          console.log('[useWebSocket] ──────────────────────────')
+          console.log('[useWebSocket] 📦 Full generated_concepts array:')
+          state.generated_concepts.forEach((concept, idx) => {
+            console.log(`[useWebSocket] Concept ${idx}:`, {
+              variant_id: concept.variant_id,
+              objective: concept.objective,
+              has_report_text: !!concept.report_text,
+              report_text_length: concept.report_text?.length || 0,
+              concept_id: concept.concept_id,
+              name: concept.name
+            })
+          })
+          console.log('[useWebSocket] ──────────────────────────')
+        }
+
+        console.log('[useWebSocket] ━━━━━━━━━━━━━━━━━━━')
+
+        // ✅ MERGE generated_concepts: backend may send 1-at-a-time or all-3. Accumulate by variant_id.
+        setAgentState(prevState => {
+          const prevConcepts = prevState?.generated_concepts || []
+          const newConcepts = state.generated_concepts || []
+
+          if (newConcepts.length === 0) {
+            if (prevConcepts.length > 0) {
+              console.log('[useWebSocket] 🔄 No concepts in sync – preserving', prevConcepts.length)
+              return { ...state, generated_concepts: prevConcepts }
+            }
+            return state
+          }
+
+          // Merge: update existing by variant_id, append new. Keep backend order for new ones.
+          const merged = [...prevConcepts]
+          for (const c of newConcepts) {
+            const vid = (c as any).variant_id
+            const idx = merged.findIndex((x: any) => x.variant_id === vid)
+            if (idx >= 0) {
+              merged[idx] = { ...merged[idx], ...c }
+            } else {
+              merged.push({ ...c })
+            }
+          }
+          console.log('[useWebSocket] ✅ Merged concepts: prev', prevConcepts.length, '+ new', newConcepts.length, '→ total', merged.length, '| variants:', merged.map((c: any) => c.variant_id).join(', '))
+          return { ...state, generated_concepts: merged }
+        })
 
         if (state.last_completed_stage) {
           setCurrentStage(state.last_completed_stage)
@@ -57,15 +99,12 @@ export function useWebSocket() {
       }
 
       wsService.onStatusUpdate = (status: string, stage?: string) => {
-        console.log('[useWebSocket] Status update:', status, 'Stage:', stage)
+        console.log('[useWebSocket] Status:', status, 'Stage:', stage)
         setCurrentStatus(status)
-        if (stage) {
-          setCurrentStage(stage)
-        }
+        if (stage) setCurrentStage(stage)
       }
 
       wsService.onThinkingStep = (stepId: string, title: string, status: string) => {
-        console.log('[useWebSocket] Thinking step:', stepId, title, status)
         setThinkingSteps(prev => {
           const existing = prev.find(s => s.step_id === stepId)
           if (existing) {
@@ -76,7 +115,6 @@ export function useWebSocket() {
       }
 
       wsService.onThinkingSubstep = (stepId: string, substepId: string, description: string, status: string) => {
-        console.log('[useWebSocket] Thinking substep:', stepId, substepId, description, status)
         setThinkingSteps(prev => prev.map(step => {
           if (step.step_id === stepId) {
             const existingSubstep = step.substeps?.find(s => s.substep_id === substepId)
@@ -99,15 +137,10 @@ export function useWebSocket() {
 
       wsService.onError = (message: string) => {
         console.error('[useWebSocket] Error:', message)
-        toast({
-          variant: 'destructive',
-          title: 'WebSocket Error',
-          description: message,
-        })
       }
 
       wsService.onWorkflowComplete = (payload: any) => {
-        console.log('[useWebSocket] ✓ Workflow complete:', payload)
+        console.log('[useWebSocket] ✓ Workflow complete')
         setAgentState(prev => prev ? { ...prev, workflow_complete: true } : null)
       }
 
@@ -115,92 +148,81 @@ export function useWebSocket() {
 
       return newSessionId
     } catch (error) {
-      console.error('[useWebSocket] ✗ Connection failed:', error)
-      toast({
-        variant: 'destructive',
-        title: 'Connection Failed',
-        description: 'Could not connect to the backend. Please try again.',
-      })
+      console.error('[useWebSocket] ✗ Failed:', error)
       throw error
     }
   }, [])
 
   const startWorkflow = useCallback((userInput: string) => {
     if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      console.log('[useWebSocket] → Starting workflow with input:', userInput.substring(0, 50) + "...")
       wsServiceRef.current.startWorkflow(userInput)
     } else {
-      console.error('[useWebSocket] ✗ Cannot start workflow - not connected')
-      toast({
-        variant: 'destructive',
-        title: 'Not Connected',
-        description: 'WebSocket is not connected. Please refresh the page.',
-      })
+      console.error('[useWebSocket] ✗ Not connected')
     }
   }, [])
 
-  const submitClarificationAnswers = useCallback((answers: string[]) => {
+  // ✅ CORRECTED: Accept string parameter (not array)
+  const submitClarificationAnswers = useCallback((answersString: string) => {
     if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      console.log('[useWebSocket] ══════════════════════════')
-      console.log('[useWebSocket] → Submitting clarification answers')
-      console.log('[useWebSocket] Answers count:', answers.length)
-      console.log('[useWebSocket] ══════════════════════════')
-      wsServiceRef.current.submitClarificationAnswers(answers)
+      console.log('[useWebSocket] → Submitting clarification')
+      wsServiceRef.current.submitClarificationAnswers(answersString)
     } else {
-      console.error('[useWebSocket] ✗ Cannot submit answers - not connected')
-      toast({
-        variant: 'destructive',
-        title: 'Not Connected',
-        description: 'WebSocket is not connected. Please refresh the page.',
-      })
+      console.error('[useWebSocket] ✗ Not connected')
     }
   }, [])
 
   const selectConcept = useCallback((conceptIndex: number) => {
-    if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      console.log('[useWebSocket] → Selecting concept:', conceptIndex)
-      wsServiceRef.current.selectConcept(conceptIndex)
-    } else {
-      console.error('[useWebSocket] ✗ Cannot select concept - not connected')
-      toast({
-        variant: 'destructive',
-        title: 'Not Connected',
-        description: 'WebSocket is not connected. Please refresh the page.',
-      })
+    if (!wsServiceRef.current) {
+      console.error('[useWebSocket] ✗ WebSocket service not initialized')
+      return
     }
-  }, [])
+
+    if (!wsServiceRef.current.isConnected()) {
+      console.error('[useWebSocket] ✗ Not connected - WebSocket state:', wsServiceRef.current)
+      console.error('[useWebSocket] Current connection status:', isConnected)
+      return
+    }
+
+    console.log('[useWebSocket] → Sending concept selection:', conceptIndex)
+    wsServiceRef.current.selectConcept(conceptIndex)
+  }, [isConnected])
+
+  // ✅ Send concept index + feedback together in one message
+  const selectConceptWithFeedback = useCallback((conceptIndex: number, feedback?: string) => {
+    if (!wsServiceRef.current) {
+      console.error('[useWebSocket] ✗ WebSocket service not initialized')
+      return
+    }
+
+    if (!wsServiceRef.current.isConnected()) {
+      console.error('[useWebSocket] ✗ Not connected')
+      return
+    }
+
+    console.log('[useWebSocket] → Sending concept selection + feedback together')
+    console.log('[useWebSocket]   Index:', conceptIndex)
+    console.log('[useWebSocket]   Feedback:', feedback || 'NA')
+    wsServiceRef.current.selectConceptWithFeedback(conceptIndex, feedback)
+  }, [isConnected])
 
   const submitConceptFeedback = useCallback((feedback: string) => {
     if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      console.log('[useWebSocket] → Submitting concept feedback:', feedback.substring(0, 50) + "...")
       wsServiceRef.current.submitConceptFeedback(feedback)
     } else {
-      console.error('[useWebSocket] ✗ Cannot submit feedback - not connected')
-      toast({
-        variant: 'destructive',
-        title: 'Not Connected',
-        description: 'WebSocket is not connected. Please refresh the page.',
-      })
+      console.error('[useWebSocket] ✗ Not connected')
     }
   }, [])
 
   const submitImageFeedback = useCallback((targetImageId: number, message: string) => {
     if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      console.log('[useWebSocket] → Submitting image feedback:', targetImageId, message.substring(0, 50) + "...")
       wsServiceRef.current.submitImageFeedback(targetImageId, message)
     } else {
-      console.error('[useWebSocket] ✗ Cannot submit image feedback - not connected')
-      toast({
-        variant: 'destructive',
-        title: 'Not Connected',
-        description: 'WebSocket is not connected. Please refresh the page.',
-      })
+      console.error('[useWebSocket] ✗ Not connected')
     }
   }, [])
 
   const disconnect = useCallback(() => {
     if (wsServiceRef.current) {
-      console.log('[useWebSocket] Disconnecting...')
       wsServiceRef.current.disconnect()
       wsServiceRef.current = null
     }
@@ -228,6 +250,7 @@ export function useWebSocket() {
     startWorkflow,
     disconnect,
     selectConcept,
+    selectConceptWithFeedback,
     submitClarificationAnswers,
     submitConceptFeedback,
     submitImageFeedback,

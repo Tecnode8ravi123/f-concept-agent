@@ -9,7 +9,6 @@ import Stage1 from "@/components/stages/stage-1"
 import Stage2 from "@/components/stages/stage-2"
 import Stage3 from "@/components/stages/stage-3"
 import Stage4 from "@/components/stages/stage-4"
-import Stage5 from "@/components/stages/stage-5"
 import Stage6 from "@/components/stages/stage-6"
 import Stage7 from "@/components/stages/stage-7"
 import Stage8 from "@/components/stages/stage-8"
@@ -43,16 +42,55 @@ export default function Home() {
     connect,
     startWorkflow,
     disconnect,
-    selectConcept: wsSelectConcept,
+    selectConceptWithFeedback,
     submitClarificationAnswers,
-    submitConceptFeedback,
     submitImageFeedback,
   } = useWebSocket()
 
+  // ✅ Select concept - INSTANT TRANSITION, NO BACKEND CALL, NO LOADING
   const handleSelectConcept = (conceptIndex: number) => {
-    console.log('[Page] Concept selected:', conceptIndex)
+    console.log('[Page] ══════════════════════════')
+    console.log('[Page] ✓ Concept selected:', conceptIndex)
+    console.log('[Page] → Saving locally')
+    console.log('[Page] → Moving to Stage 6 INSTANTLY')
+    console.log('[Page] → NO backend call')
+    console.log('[Page] → NO loading indicator')
+    console.log('[Page] ══════════════════════════')
+
+    // ✅ Save selected concept locally
     setSelectedConceptIndex(conceptIndex)
-    wsSelectConcept(conceptIndex)
+
+    // ✅ Ensure NO loading state
+    setIsLoading(false)
+    setShowThinking(false)
+
+    // ✅ Move to Stage 6 immediately
+    setStages(prev => {
+      const updated = [...prev]
+      const stage4 = updated.find(s => s.id === 4)
+      if (stage4) stage4.status = "completed"
+
+      if (!updated.find(s => s.id === 6)) {
+        updated.push({
+          id: 6,
+          name: "Refinement & Feedback",
+          status: "in-progress",
+          unlocked: true,
+        })
+      } else {
+        const stage6 = updated.find(s => s.id === 6)
+        if (stage6) {
+          stage6.status = "in-progress"
+          stage6.unlocked = true
+        }
+      }
+
+      return updated
+    })
+
+    setCurrentStage(6)
+    setProgress((4 / 6) * 100)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const handleStartWorkflow = async () => {
@@ -91,7 +129,7 @@ export default function Home() {
     if (currentStage === 1 && description) {
       setIsLoading(true)
       setShowThinking(true)
-      
+
       try {
         setUserInput(description)
         console.log('[Page] ══════════════════════════')
@@ -118,9 +156,6 @@ export default function Home() {
     }
 
     // ✅ For other stages: Update stage status and progress
-    setIsLoading(true)
-    setShowThinking(true)
-
     const updatedStages = stages.map((stage) => {
       if (stage.id === currentStage) {
         return { ...stage, status: "completed" as const }
@@ -129,20 +164,21 @@ export default function Home() {
     })
 
     const nextStageId = currentStage + 1
-    const stageNames = [
-      "Initial Requirements",
-      "Clarification Questions",
-      "Deep Research",
-      "Concept Variants",
-      "Refinement & Feedback",
-      "Final Concept",
-      "Next Steps Dashboard",
-    ]
 
-    if (!updatedStages.find((s) => s.id === nextStageId) && nextStageId <= 7) {
+    const stageNames: Record<number, string> = {
+      1: "Initial Requirements",
+      2: "Clarification Questions",
+      3: "Deep Research",
+      4: "Concept Variants",
+      6: "Refinement & Feedback",
+      7: "Image Generation",
+      8: "Completion Dashboard",
+    }
+
+    if (!updatedStages.find((s) => s.id === nextStageId) && nextStageId <= 8) {
       updatedStages.push({
         id: nextStageId,
-        name: stageNames[nextStageId - 1],
+        name: stageNames[nextStageId] || "Processing",
         status: "in-progress",
         unlocked: true,
       })
@@ -156,28 +192,22 @@ export default function Home() {
     }
 
     setStages(updatedStages)
+    setCurrentStage(nextStageId)
 
-    setTimeout(() => {
-      if (nextStageId <= 7) {
-        setCurrentStage(nextStageId)
-        const completedCount = updatedStages.filter((s) => s.status === "completed").length
-        setProgress((completedCount / 7) * 100)
-        window.scrollTo({ top: 0, behavior: 'smooth' })
-      }
-      setIsLoading(false)
-      setShowThinking(false)
-    }, 1500)
+    const completedCount = updatedStages.filter((s) => s.status === "completed").length
+    setProgress((completedCount / 6) * 100)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // ✅ FIXED: Monitor backend state and auto-progress stages
+  // ✅ Monitor backend state and auto-progress stages
   useEffect(() => {
     if (!agentState) return
 
     console.log('[Page] ━━━━━━━━━━━ Agent State Update ━━━━━━━━━━━')
     console.log('[Page] Current frontend stage:', currentStage)
     console.log('[Page] Backend last_completed_stage:', agentState.last_completed_stage)
-    console.log('[Page] Clarification questions:', agentState.clarification_questions?.length || 0)
-    console.log('[Page] Research report length:', agentState.research_report?.length || 0)
+    console.log('[Page] Backend start_at:', agentState.start_at)
+    console.log('[Page] Backend pending_user_action:', agentState.pending_user_action)
     console.log('[Page] Generated concepts:', agentState.generated_concepts?.length || 0)
     console.log('[Page] Generated images:', agentState.generated_images?.length || 0)
     console.log('[Page] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
@@ -185,53 +215,151 @@ export default function Home() {
     // ✅ Stage 1 → Stage 2: Clarification questions received
     if (currentStage === 1 && agentState.clarification_questions && agentState.clarification_questions.length > 0) {
       console.log('[Page] ✓ Clarification questions received, moving to Stage 2')
-      setTimeout(() => handleNextStage(), 1000)
+
+      setStages(prev => {
+        const updated = [...prev]
+        const stage1 = updated.find(s => s.id === 1)
+        if (stage1) stage1.status = "completed"
+
+        if (!updated.find(s => s.id === 2)) {
+          updated.push({
+            id: 2,
+            name: "Clarification Questions",
+            status: "in-progress",
+            unlocked: true,
+          })
+        }
+        return updated
+      })
+
+      setCurrentStage(2)
+      setProgress((1 / 6) * 100)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
 
-    // ✅ Stage 2 → Stage 3: Backend confirms clarification complete
-    if (currentStage === 2 && agentState.last_completed_stage === 'clarification') {
-      console.log('[Page] ✓ Clarification complete (backend confirmed), moving to Stage 3')
-      setTimeout(() => handleNextStage(), 1000)
+    // ✅ Stage 2 → Stage 3
+    if (currentStage === 2) {
+      const clarificationSubmitted = !!agentState.clarification_answers
+      const backendMovedToNextStage =
+        agentState.start_at === 'report_structurer' ||
+        agentState.start_at === 'concept_generation' ||
+        agentState.last_completed_stage === 'report_structurer'
+
+      if (clarificationSubmitted && backendMovedToNextStage) {
+        console.log('[Page] ✓ Backend confirmed clarification processed, moving to Stage 3')
+
+        setStages(prev => {
+          const updated = [...prev]
+          const stage2 = updated.find(s => s.id === 2)
+          if (stage2) stage2.status = "completed"
+
+          if (!updated.find(s => s.id === 3)) {
+            updated.push({
+              id: 3,
+              name: "Deep Research",
+              status: "in-progress",
+              unlocked: true,
+            })
+          } else {
+            const stage3 = updated.find(s => s.id === 3)
+            if (stage3) {
+              stage3.status = "in-progress"
+              stage3.unlocked = true
+            }
+          }
+
+          return updated
+        })
+
+        setCurrentStage(3)
+        setProgress((2 / 6) * 100)
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
+    }
+
+    // ✅ Stage 3 → Stage 4: Concepts generated
+    if (currentStage === 3 && (
+      (agentState.generated_concepts && agentState.generated_concepts.length > 0) ||
+      agentState.last_completed_stage === 'concept_generation' ||
+      agentState.last_completed_stage === 'concept_thumbnail' ||
+      agentState.start_at === 'concept_selection' ||
+      agentState.start_at === 'concept_thumbnail'
+    )) {
+      console.log('[Page] ✓ Concepts generated, moving to Stage 4')
+
+      setStages(prev => {
+        const updated = [...prev]
+        const stage3 = updated.find(s => s.id === 3)
+        if (stage3) stage3.status = "completed"
+
+        if (!updated.find(s => s.id === 4)) {
+          updated.push({
+            id: 4,
+            name: "Concept Variants",
+            status: "in-progress",
+            unlocked: true,
+          })
+        } else {
+          const stage4 = updated.find(s => s.id === 4)
+          if (stage4) {
+            stage4.status = "in-progress"
+            stage4.unlocked = true
+          }
+        }
+
+        return updated
+      })
+
+      setCurrentStage(4)
+      setProgress((3 / 6) * 100)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
 
-    // ✅ Stage 3 → Stage 4: Research report ready
-    if (currentStage === 3 && agentState.research_report && agentState.research_report.length > 100) {
-      console.log('[Page] ✓ Research complete, moving to Stage 4')
-      setTimeout(() => handleNextStage(), 1000)
-      return
+    // ✅ Stage 6 → Stage 7: Only when backend has responded with images (index + feedback sent together, then wait for response)
+    if (currentStage === 6) {
+      const hasImages = agentState.generated_images && agentState.generated_images.length > 0
+
+      if (hasImages) {
+        console.log('[Page] ✓ Backend responded with images, moving to Stage 7')
+        console.log('[Page] Generated images:', agentState.generated_images?.length)
+
+        setStages((prev) => {
+          const updated = [...prev]
+          const stage6 = updated.find(s => s.id === 6)
+          if (stage6) stage6.status = "completed"
+
+          if (!updated.find(s => s.id === 7)) {
+            updated.push({
+              id: 7,
+              name: "Image Generation",
+              status: "in-progress",
+              unlocked: true,
+            })
+          } else {
+            const stage7 = updated.find(s => s.id === 7)
+            if (stage7) {
+              stage7.status = "in-progress"
+              stage7.unlocked = true
+            }
+          }
+
+          return updated
+        })
+
+        setCurrentStage(7)
+        setProgress((5 / 6) * 100)
+        setIsLoading(false) // ✅ Stop loading
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
     }
 
-    // ✅ Stage 4: Concepts generated - WAIT for user selection (don't auto-advance)
-    if (currentStage === 4 && agentState.generated_concepts && agentState.generated_concepts.length > 0) {
-      console.log('[Page] ✓ Concepts generated, waiting for user selection')
-      // Don't auto-advance - user must manually select a concept
-      return
-    }
+    // Stage 7 → 8: User clicks "Complete & View Next Steps" (onNext), no auto-advance.
 
-    // ✅ Stage 5 → Stage 6: Concept selected and feedback submitted
-    if (currentStage === 5 && selectedConceptIndex !== null && agentState.last_completed_stage === 'concept_feedback') {
-      console.log('[Page] ✓ Concept feedback submitted, moving to Stage 6')
-      setTimeout(() => handleNextStage(), 1000)
-      return
-    }
-
-    // ✅ Stage 6 → Stage 7: Images generated
-    if (currentStage === 6 && agentState.generated_images && agentState.generated_images.length > 0) {
-      console.log('[Page] ✓ Images generated, moving to Stage 7')
-      setTimeout(() => handleNextStage(), 1000)
-      return
-    }
-
-    // ✅ Stage 7 → Stage 8: Workflow complete
-    if (currentStage === 7 && agentState.workflow_complete) {
-      console.log('[Page] ✓ Workflow complete, moving to Stage 8')
-      setTimeout(() => handleNextStage(), 1000)
-      return
-    }
-
-  }, [agentState, currentStage, selectedConceptIndex])
+  }, [agentState, currentStage])
 
   const handleStageChange = (stageId: number) => {
     const stage = stages.find((s) => s.id === stageId)
@@ -245,6 +373,7 @@ export default function Home() {
     switch (currentStage) {
       case 1:
         return <Stage1 onNext={(desc) => handleNextStage(desc)} />
+
       case 2:
         return (
           <Stage2
@@ -254,28 +383,36 @@ export default function Home() {
             isConnected={isConnected}
           />
         )
+
       case 3:
         return (
-          <Stage3 
-            onNext={() => handleNextStage()} 
+          <Stage3
+            onNext={() => handleNextStage()}
             agentState={agentState}
             isConnected={isConnected}
             currentStatus={currentStatus}
           />
         )
+
       case 4:
-        return <Stage4 onNext={() => handleNextStage()} agentState={agentState} onSelectConcept={handleSelectConcept} />
-      case 5:
-        return <Stage5 onNext={() => handleNextStage()} agentState={agentState} onSelectConcept={handleSelectConcept} />
+        return (
+          <Stage4
+            onNext={() => handleNextStage()}
+            agentState={agentState}
+            onSelectConcept={handleSelectConcept}
+          />
+        )
+
       case 6:
         return (
           <Stage6
-            onNext={() => handleNextStage()}
             selectedConceptIndex={selectedConceptIndex}
             agentState={agentState}
-            submitConceptFeedback={submitConceptFeedback}
+            selectConceptWithFeedback={selectConceptWithFeedback}
+            setIsLoading={setIsLoading}
           />
         )
+
       case 7:
         return (
           <Stage7
@@ -285,8 +422,10 @@ export default function Home() {
             submitImageFeedback={submitImageFeedback}
           />
         )
+
       case 8:
         return <Stage8 onRestart={handleRestartWorkflow} />
+
       default:
         return <Stage1 onNext={(desc) => handleNextStage(desc)} />
     }
@@ -312,12 +451,14 @@ export default function Home() {
               showThinking={showThinking}
             />
             <main className="flex-1 overflow-y-auto overflow-x-hidden bg-white relative">
-              {isLoading && !showThinking && (
+              {isLoading && currentStage === 1 && showThinking && (
                 <div className="absolute top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-sm p-6 border-b border-gray-200 shadow-sm">
-                  <ThinkingLoader stage={stages.find((s) => s.id === currentStage + 1)?.name || "Next Stage"} />
+                  <ThinkingLoader stage="Connecting..." />
                 </div>
               )}
-              <div className={isLoading ? "opacity-50 pointer-events-none" : ""}>{renderStage()}</div>
+              <div className={isLoading && currentStage === 1 ? "opacity-50 pointer-events-none" : ""}>
+                {renderStage()}
+              </div>
             </main>
           </div>
         </div>

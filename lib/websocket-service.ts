@@ -51,19 +51,19 @@ export class WebSocketService {
   private ws: WebSocket | null = null
   private sessionId: string
   private reconnectAttempts = 0
-  private maxReconnectAttempts = 10 // ✅ Increased for long operations
+  private maxReconnectAttempts = 10
   private reconnectDelay = 2000
   private shouldReconnect = true
-  private heartbeatInterval: NodeJS.Timeout | null = null // ✅ Re-added heartbeat
+  private heartbeatInterval: NodeJS.Timeout | null = null
   private lastMessageTime: number = Date.now()
   private connectionCheckInterval: NodeJS.Timeout | null = null
-  private isReconnecting = false // ✅ Prevent multiple simultaneous reconnection attempts
+  private isReconnecting = false
 
   // Event handlers
   public onStateSync: ((state: AgentState) => void) | null = null
   public onStatusUpdate: ((status: string, stage?: string) => void) | null = null
   public onThinkingStep: ((stepId: string, title: string, status: string) => void) | null = null
-  public onThinkingSubstep: ((stepId: string, substepId: string, description: string, status: string) => void) | null = null
+  public onThinkingSubstep: ((substepId: string, description: string, status: string) => void) | null = null
   public onError: ((message: string) => void) | null = null
   public onConnected: (() => void) | null = null
   public onDisconnected: (() => void) | null = null
@@ -84,17 +84,17 @@ export class WebSocketService {
 
         this.ws.onopen = () => {
           console.log("[WebSocket] ✓ Connected to session:", this.sessionId)
-          this.reconnectAttempts = 0 // ✅ Reset on successful connection
+          this.reconnectAttempts = 0
           this.isReconnecting = false
           this.lastMessageTime = Date.now()
-          this.startHeartbeat() // ✅ Start heartbeat
-          this.startConnectionCheck() // ✅ Monitor connection health
+          this.startHeartbeat()
+          this.startConnectionCheck()
           this.onConnected?.()
           resolve()
         }
 
         this.ws.onmessage = (event) => {
-          this.lastMessageTime = Date.now() // ✅ Update last message time
+          this.lastMessageTime = Date.now()
           this.handleMessage(event.data)
         }
 
@@ -111,22 +111,15 @@ export class WebSocketService {
           console.log("[WebSocket] Was Clean:", event.wasClean)
           console.log("[WebSocket] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
           
-          this.stopHeartbeat() // ✅ Stop heartbeat
-          this.stopConnectionCheck() // ✅ Stop connection monitoring
+          this.stopHeartbeat()
+          this.stopConnectionCheck()
           this.onDisconnected?.()
           
-          // ✅ Auto-reconnect for abnormal closures (not manual disconnect)
-          // Code 1006 = Abnormal closure (connection lost)
-          // Code 1000 = Normal closure (manual disconnect)
           if (event.code !== 1000 && this.shouldReconnect && !this.isReconnecting) {
-            console.log("[WebSocket] ⚠️ Connection lost during operation - will auto-reconnect")
-            console.log("[WebSocket] This is normal during long backend processing (7-8 minutes)")
-            console.log("[WebSocket] Backend processing continues - you'll receive updates after reconnection")
+            console.log("[WebSocket] ⚠️ Connection lost - will auto-reconnect")
             this.attemptReconnect()
           } else if (event.code === 1000) {
             console.log("[WebSocket] ✓ Clean disconnect (manual)")
-          } else if (this.isReconnecting) {
-            console.log("[WebSocket] ⏳ Already attempting to reconnect...")
           }
         }
       } catch (error) {
@@ -136,26 +129,22 @@ export class WebSocketService {
     })
   }
 
-  // ✅ Start heartbeat - send ping every 60 seconds to keep connection alive
-  // Increased from 30s to 60s to reduce connection overhead
+  // Start heartbeat
   private startHeartbeat() {
-    this.stopHeartbeat() // Clear any existing interval
-    
+    this.stopHeartbeat()
     this.heartbeatInterval = setInterval(() => {
       if (this.isConnected()) {
-        console.log("[WebSocket] → Sending heartbeat ping")
+        console.log("[WebSocket] → Heartbeat ping")
         try {
           this.send({ type: "ping", payload: {} })
         } catch (error) {
-          console.error("[WebSocket] ✗ Failed to send heartbeat:", error)
+          console.error("[WebSocket] ✗ Heartbeat failed:", error)
         }
       }
-    }, 60000) // Every 60 seconds (reduced frequency to avoid disconnects)
-    
-    console.log("[WebSocket] ✓ Heartbeat started (60s interval)")
+    }, 10000)
+    console.log("[WebSocket] ✓ Heartbeat started (10s)")
   }
 
-  // ✅ Stop heartbeat
   private stopHeartbeat() {
     if (this.heartbeatInterval) {
       clearInterval(this.heartbeatInterval)
@@ -164,24 +153,20 @@ export class WebSocketService {
     }
   }
 
-  // ✅ Monitor connection health - check if we've received any messages recently
-  // During long operations (7-8 minutes), it's normal to not receive messages
   private startConnectionCheck() {
     this.stopConnectionCheck()
     
     this.connectionCheckInterval = setInterval(() => {
       const timeSinceLastMessage = Date.now() - this.lastMessageTime
-      const maxIdleTime = 600000 // 10 minutes - normal for long backend processing
+      const maxIdleTime = 600000
       
       if (timeSinceLastMessage > maxIdleTime && this.isConnected()) {
-        console.warn("[WebSocket] ⚠️ No messages received for", Math.round(timeSinceLastMessage / 1000), "seconds")
-        console.warn("[WebSocket] This is normal during long backend processing (7-8 minutes)")
-        console.warn("[WebSocket] Connection is still alive - waiting for backend response")
+        console.warn("[WebSocket] ⚠️ No messages for", Math.round(timeSinceLastMessage / 1000), "seconds")
+        console.warn("[WebSocket] This is normal during long backend processing")
       }
-    }, 120000) // Check every 2 minutes (less aggressive)
+    }, 120000)
   }
 
-  // ✅ Stop connection monitoring
   private stopConnectionCheck() {
     if (this.connectionCheckInterval) {
       clearInterval(this.connectionCheckInterval)
@@ -193,22 +178,19 @@ export class WebSocketService {
   private handleMessage(data: string) {
     try {
       const message: IncomingMessage = JSON.parse(data)
-
-      // ✅ Enhanced logging - show timestamp and full message
       const timestamp = new Date().toISOString().split('T')[1].slice(0, 12)
-      console.log(`[WebSocket] [${timestamp}] ← Received:`, message.type)
       
-      // Log full message for debugging (except pong to reduce noise)
+      console.log(`[WebSocket] [${timestamp}] ← ${message.type}`)
+      
       if (message.type !== 'pong') {
         console.log(`[WebSocket] Full message:`, JSON.stringify(message, null, 2))
       }
       
-      // Log payload for important message types
       if (message.type === 'state_sync') {
         console.log(`[WebSocket] State sync - last_completed_stage:`, message.payload.last_completed_stage)
         console.log(`[WebSocket] State sync - pending_user_action:`, message.payload.pending_user_action)
-      } else if (message.type === 'status_update') {
-        console.log(`[WebSocket] Status update:`, message.payload)
+        console.log(`[WebSocket] State sync - waiting_for_user:`, message.payload.waiting_for_user)
+        console.log(`[WebSocket] State sync - start_at:`, message.payload.start_at)
       }
 
       switch (message.type) {
@@ -245,8 +227,7 @@ export class WebSocketService {
           break
 
         case "pong":
-          // Heartbeat response
-          console.log("[WebSocket] ← Pong received - connection alive")
+          console.log("[WebSocket] ← Pong received")
           break
 
         default:
@@ -260,18 +241,16 @@ export class WebSocketService {
   // Send message to backend
   send(message: OutgoingMessage) {
     if (this.ws?.readyState === WebSocket.OPEN) {
-      const messageStr = JSON.stringify(message)
       const timestamp = new Date().toISOString().split('T')[1].slice(0, 12)
       
-      // Don't log ping messages to reduce noise
       if (message.type !== 'ping') {
-        console.log(`[WebSocket] [${timestamp}] → Sending:`, message.type)
+        console.log(`[WebSocket] [${timestamp}] → ${message.type}`)
         console.log(`[WebSocket] Full outgoing message:`, JSON.stringify(message, null, 2))
       }
       
-      this.ws.send(messageStr)
+      this.ws.send(JSON.stringify(message))
     } else {
-      console.error("[WebSocket] ✗ Cannot send message - connection not open")
+      console.error("[WebSocket] ✗ Cannot send - not connected")
       console.error("[WebSocket] ReadyState:", this.ws?.readyState)
       this.onError?.("WebSocket not connected")
     }
@@ -289,40 +268,47 @@ export class WebSocketService {
     })
   }
 
-  // Submit clarification answers
-  submitClarificationAnswers(answers: string[]) {
+  // ✅ Submit clarification answers (NORMAL FLOW - with deep research)
+  submitClarificationAnswers(answersString: string) {
     console.log("[WebSocket] ══════════════════════════")
-    console.log("[WebSocket] → Submitting clarification answers")
-    console.log("[WebSocket] Answers count:", answers.length)
-    console.log("[WebSocket] First answer:", answers[0]?.substring(0, 50) + "...")
-    console.log("[WebSocket] ⚠️ NOTE: Backend may take 7-8 minutes to process")
+    console.log("[WebSocket] → Submitting clarification")
+    console.log("[WebSocket] Mode: NORMAL FLOW (Deep Research Enabled)")
+    console.log("[WebSocket] Field: clarification_answers")
+    console.log("[WebSocket] Type: action_start")
+    console.log("[WebSocket] Length:", answersString.length, "chars")
     console.log("[WebSocket] ══════════════════════════")
     
     if (!this.isConnected()) {
-      console.error("[WebSocket] ✗ Cannot submit answers - not connected")
+      console.error("[WebSocket] ✗ Cannot submit - not connected")
       this.onError?.("WebSocket not connected. Please refresh the page.")
       return
     }
 
     try {
+      // ✅ NORMAL FLOW: Send only clarification_answers
+      // Backend will conduct deep research (7-8 minutes)
       this.send({
-        type: "user_clarification",
+        type: "action_start",
         payload: {
-          answers: answers,
+          clarification_answers: answersString,
         },
       })
-      console.log("[WebSocket] ✓ Clarification answers sent successfully")
-      console.log("[WebSocket] ⏳ Waiting for backend response (this may take 7-8 minutes)...")
-      console.log("[WebSocket] 💓 Heartbeat will keep connection alive")
+      
+      console.log("[WebSocket] ✓ Clarification sent")
+      console.log("[WebSocket] → Expected flow: Stage 2 → Stage 3 (Deep Research) → Stage 4 (Concepts)")
+      console.log("[WebSocket] Preview:", answersString.substring(0, 80) + "...")
     } catch (error) {
-      console.error("[WebSocket] ✗ Error sending clarification answers:", error)
-      this.onError?.("Failed to send clarification answers")
+      console.error("[WebSocket] ✗ Send error:", error)
+      this.onError?.("Failed to send clarification")
     }
   }
 
   // Select a concept
   selectConcept(conceptIndex: number) {
-    console.log("[WebSocket] → Selecting concept:", conceptIndex)
+    console.log("[WebSocket] ══════════════════════════")
+    console.log("[WebSocket] → Selecting concept")
+    console.log("[WebSocket] Index:", conceptIndex)
+    console.log("[WebSocket] ══════════════════════════")
     this.send({
       type: "action_response",
       payload: {
@@ -334,7 +320,10 @@ export class WebSocketService {
 
   // Submit concept feedback
   submitConceptFeedback(feedback: string) {
+    console.log("[WebSocket] ══════════════════════════")
     console.log("[WebSocket] → Submitting concept feedback")
+    console.log("[WebSocket] Length:", feedback.length, "chars")
+    console.log("[WebSocket] ══════════════════════════")
     this.send({
       type: "action_response",
       payload: {
@@ -346,7 +335,11 @@ export class WebSocketService {
 
   // Submit image feedback
   submitImageFeedback(targetImageId: number, message: string) {
+    console.log("[WebSocket] ══════════════════════════")
     console.log("[WebSocket] → Submitting image feedback")
+    console.log("[WebSocket] Image ID:", targetImageId)
+    console.log("[WebSocket] Message length:", message.length, "chars")
+    console.log("[WebSocket] ══════════════════════════")
     this.send({
       type: "action_response",
       payload: {
@@ -368,14 +361,11 @@ export class WebSocketService {
       this.isReconnecting = true
       this.reconnectAttempts++
       
-      // ✅ Exponential backoff: 2s, 4s, 8s, 16s, max 30s
       const delay = Math.min(this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1), 30000)
       
       console.log("[WebSocket] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-      console.log(`[WebSocket] ⟳ Attempting reconnect ${this.reconnectAttempts}/${this.maxReconnectAttempts}`)
-      console.log(`[WebSocket] Will retry in ${delay}ms (exponential backoff)`)
-      console.log("[WebSocket] ⚠️ Important: Backend processing continues even if connection drops")
-      console.log("[WebSocket] After reconnection, you'll receive all state updates")
+      console.log(`[WebSocket] ⟳ Reconnect ${this.reconnectAttempts}/${this.maxReconnectAttempts}`)
+      console.log(`[WebSocket] Will retry in ${delay}ms`)
       console.log("[WebSocket] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
       setTimeout(() => {
@@ -386,17 +376,16 @@ export class WebSocketService {
               console.log("[WebSocket] ✓ Reconnected successfully!")
               console.log("[WebSocket] Backend will send current state via state_sync")
               this.isReconnecting = false
-              this.reconnectAttempts = 0 // ✅ Reset on success
+              this.reconnectAttempts = 0
             })
             .catch((error) => {
               console.error("[WebSocket] ✗ Reconnection failed:", error)
               this.isReconnecting = false
-              // Try again if we haven't exceeded max attempts
               if (this.reconnectAttempts < this.maxReconnectAttempts && this.shouldReconnect) {
                 this.attemptReconnect()
               } else {
                 console.error("[WebSocket] ✗ Max reconnection attempts reached")
-                this.onError?.("Connection lost after multiple attempts. Backend may still be processing - please refresh the page.")
+                this.onError?.("Connection lost after multiple attempts. Please refresh the page.")
               }
             })
         } else {
@@ -409,10 +398,9 @@ export class WebSocketService {
     } else {
       console.error("[WebSocket] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
       console.error("[WebSocket] ✗ Max reconnection attempts reached")
-      console.error("[WebSocket] Backend may still be processing - check status")
       console.error("[WebSocket] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
       this.isReconnecting = false
-      this.onError?.("Connection lost after multiple attempts. Backend may still be processing - please refresh the page.")
+      this.onError?.("Connection lost after multiple attempts. Please refresh the page.")
     }
   }
 

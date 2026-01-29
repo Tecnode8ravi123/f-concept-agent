@@ -6,11 +6,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { finalConcept, finalConceptDiagrams } from "@/lib/mock-data"
-import { getFinalConceptDiagrams } from "@/lib/api"
 import { robotVariants } from "@/lib/variants-data"
 import type { DiagramImage } from "@/lib/types"
 import type { AgentState } from "@/lib/websocket-types"
-import { Check, Pencil, Save, ChevronLeft, ChevronRight, X, ZoomIn, Download, Images, Grid3x3, Maximize2 } from "lucide-react"
+import { Check, Pencil, Save, ChevronLeft, ChevronRight, X, ZoomIn, Download, Images, Grid3x3, Maximize2, Loader2 } from "lucide-react"
 import { useState, useEffect } from "react"
 import Image from "next/image"
 import MDEditor from '@uiw/react-md-editor';
@@ -67,40 +66,31 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
   const [editDiagramText, setEditDiagramText] = useState("")
   const [isLoadingDiagrams, setIsLoadingDiagrams] = useState(false)
 
-  // Fetch diagrams from backend if available
+  const apiBase = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "https://concept-agent-api.tecnod8.me"
+
+  // ✅ Use ONLY WebSocket agentState.generated_images – no /api/concepts/.../diagrams fetch (404).
+  // Index + feedback sent in Stage 6 → backend response via state_sync → we show Stage 7 when images arrive.
   useEffect(() => {
-    const fetchDiagrams = async () => {
-      if (agentState?.session_id) {
-        setIsLoadingDiagrams(true)
-        try {
-          const fetchedDiagrams = await getFinalConceptDiagrams(agentState.session_id)
-          if (fetchedDiagrams && fetchedDiagrams.length > 0) {
-            setDiagrams(fetchedDiagrams)
-          }
-        } catch (error) {
-          console.error("Failed to fetch diagrams from backend:", error)
-          // Fall back to mock data if backend fails
-        } finally {
-          setIsLoadingDiagrams(false)
-        }
+    if (!agentState?.generated_images || agentState.generated_images.length === 0) {
+      setDiagrams([])
+      setIsLoadingDiagrams(true)
+      return
+    }
+    setIsLoadingDiagrams(false)
+    const wsImages: DiagramImage[] = agentState.generated_images.map((img) => {
+      let url = img.file_path
+      if (!url.startsWith("http")) {
+        url = url.startsWith("artifacts/") ? `${apiBase}/${url}` : `${apiBase}${url.startsWith("/") ? "" : "/"}${url}`
       }
-    }
-
-    fetchDiagrams()
-  }, [agentState?.session_id])
-
-  // Use images from agentState if available
-  useEffect(() => {
-    if (agentState?.generated_images && agentState.generated_images.length > 0) {
-      const wsImages: DiagramImage[] = agentState.generated_images.map((img, index) => ({
-        id: img.image_id.toString(),
+      return {
+        id: String(img.image_id),
         title: img.title,
-        imageUrl: img.file_path.startsWith("http") ? img.file_path : `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}${img.file_path}`,
+        imageUrl: url,
         description: img.brief_description || img.detailed_description || "",
-      }))
-      setDiagrams(wsImages)
-    }
-  }, [agentState?.generated_images])
+      }
+    })
+    setDiagrams(wsImages)
+  }, [agentState?.generated_images, apiBase])
 
   const handleSave = () => {
     setIsEditing(false)
@@ -170,6 +160,21 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
         stiffness: 100
       }
     }
+  }
+
+  if (isLoadingDiagrams && diagrams.length === 0) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 flex items-center justify-center">
+        <Card className="p-10 max-w-lg text-center">
+          <Loader2 className="w-14 h-14 mx-auto mb-4 text-indigo-600 animate-spin" />
+          <h2 className="text-xl font-bold text-gray-900 mb-2">Waiting for backend</h2>
+          <p className="text-gray-600 mb-4">
+            Index + feedback sent. Backend is generating images. We&apos;ll show Stage 7 as soon as the response arrives.
+          </p>
+          <p className="text-sm text-gray-500">No extra API calls – using WebSocket state only.</p>
+        </Card>
+      </div>
+    )
   }
 
   return (
