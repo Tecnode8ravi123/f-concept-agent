@@ -83,6 +83,18 @@ export interface AgentState {
   }>
   
   workflow_complete?: boolean
+
+  /** Bill of Materials - markdown content from backend */
+  bom_markdown?: string
+
+  /** Next step modules from backend (e.g. Simulation, BOM, CAD, etc.) */
+  next_step_modules?: Array<{
+    id: string
+    name: string
+    description: string
+    icon: string
+    action: string
+  }>
 }
 
 export interface ThinkingStep {

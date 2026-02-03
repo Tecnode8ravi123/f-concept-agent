@@ -279,23 +279,6 @@ export function Stage6Refinement({
                 </Card>
               </section>
 
-              {/* Info Card - What gets sent */}
-              <Card className="p-4 bg-blue-50 border-blue-200 rounded-xl">
-                <div className="flex items-start gap-3">
-                  <Send className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-                  <div className="text-sm text-blue-900">
-                    <p className="font-semibold mb-1">What gets sent to the backend:</p>
-                    <ul className="list-disc list-inside space-y-1 text-blue-800">
-                      <li>Type: <span className="font-mono font-bold">action_start</span></li>
-                      <li>Payload: <span className="font-mono">session_id</span>, <span className="font-mono">selected_concept_index</span>, <span className="font-mono">concept_feedback</span></li>
-                      <li>Index sent: <span className="font-mono font-bold">{validIndex}</span></li>
-                      <li>Variant ID: <span className="font-mono">{selectedVariant?.variant_id ?? 'N/A'}</span></li>
-                      <li>Feedback: <span className="font-mono">{(feedback != null && String(feedback).trim()) ? feedback.trim() : 'NA'}</span></li>
-                    </ul>
-                  </div>
-                </div>
-              </Card>
-
               {/* Submit Button */}
               <motion.div
                 initial={{ opacity: 0, y: 10 }}

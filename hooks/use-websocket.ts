@@ -171,23 +171,7 @@ export function useWebSocket() {
     }
   }, [])
 
-  const selectConcept = useCallback((conceptIndex: number) => {
-    if (!wsServiceRef.current) {
-      console.error('[useWebSocket] ✗ WebSocket service not initialized')
-      return
-    }
-
-    if (!wsServiceRef.current.isConnected()) {
-      console.error('[useWebSocket] ✗ Not connected - WebSocket state:', wsServiceRef.current)
-      console.error('[useWebSocket] Current connection status:', isConnected)
-      return
-    }
-
-    console.log('[useWebSocket] → Sending concept selection:', conceptIndex)
-    wsServiceRef.current.selectConcept(conceptIndex)
-  }, [isConnected])
-
-  // ✅ Send concept index + feedback together in one message
+  // ✅ Send concept index + feedback together in one message (action_start)
   const selectConceptWithFeedback = useCallback((conceptIndex: number, feedback?: string) => {
     if (!wsServiceRef.current) {
       console.error('[useWebSocket] ✗ WebSocket service not initialized')
@@ -205,17 +189,19 @@ export function useWebSocket() {
     wsServiceRef.current.selectConceptWithFeedback(conceptIndex, feedback)
   }, [isConnected])
 
-  const submitConceptFeedback = useCallback((feedback: string) => {
+  const submitImageFeedback = useCallback((targetImageId: number, message: string) => {
     if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      wsServiceRef.current.submitConceptFeedback(feedback)
+      wsServiceRef.current.submitImageFeedback(targetImageId, message)
     } else {
       console.error('[useWebSocket] ✗ Not connected')
     }
   }, [])
 
-  const submitImageFeedback = useCallback((targetImageId: number, message: string) => {
+  // ✅ Request BOM generation - same action_start pattern
+  const requestBomGeneration = useCallback(() => {
     if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      wsServiceRef.current.submitImageFeedback(targetImageId, message)
+      console.log('[useWebSocket] → Requesting BOM generation')
+      wsServiceRef.current.requestBomGeneration()
     } else {
       console.error('[useWebSocket] ✗ Not connected')
     }
@@ -249,10 +235,9 @@ export function useWebSocket() {
     connect,
     startWorkflow,
     disconnect,
-    selectConcept,
     selectConceptWithFeedback,
     submitClarificationAnswers,
-    submitConceptFeedback,
     submitImageFeedback,
+    requestBomGeneration,
   }
 }

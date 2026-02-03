@@ -424,7 +424,7 @@ export default function Home() {
         )
 
       case 8:
-        return <Stage8 onRestart={handleRestartWorkflow} />
+        return <Stage8 agentState={agentState} />
 
       default:
         return <Stage1 onNext={(desc) => handleNextStage(desc)} />

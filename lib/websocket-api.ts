@@ -10,7 +10,7 @@ import { API_ENDPOINTS, WS_ENDPOINTS, WORKFLOW_TYPE } from "./config"
 export async function createSession(userInput: string): Promise<SessionCreateResponse> {
   const requestBody = {
     workflow_type: WORKFLOW_TYPE,
-    initial_state: null,
+    initial_state: userInput?.trim() ? { user_input: userInput.trim() } : null,
   }
 
   console.log("[WebSocket] Creating session with body:", JSON.stringify(requestBody))
@@ -208,9 +208,7 @@ export class WebSocketService {
 
           this.send({
             type: "action_start",
-            payload: {
-              session_id: this.sessionId,
-            },
+            payload: { session_id: this.sessionId },
           })
 
           console.log("[WebSocket] ✓ Auto-acknowledgment sent")
@@ -246,8 +244,10 @@ export class WebSocketService {
           break
 
         case "error":
-          console.error("[WebSocket] ✗ Backend error:", message.payload.message)
-          this.onError?.(message.payload.message)
+          // ✅ FIX: Handle different error payload formats
+          const errorMsg = message.payload?.message || message.payload?.error || JSON.stringify(message.payload) || "Unknown error"
+          console.error("[WebSocket] ✗ Backend error:", errorMsg)
+          this.onError?.(errorMsg)
           break
 
         case "pong":
@@ -282,21 +282,27 @@ export class WebSocketService {
 
   // Start workflow with user input
   startWorkflow(userInput: string) {
+    const input = (userInput ?? "").trim()
+    if (!input) {
+      console.error("[WebSocket] ✗ user_input is required and cannot be empty")
+      this.onError?.("Please enter a project description to start.")
+      return
+    }
     console.log("[WebSocket] ══════════════════════════")
     console.log("[WebSocket] → Starting workflow")
-    console.log("[WebSocket] User input:", userInput.substring(0, 50) + "...")
+    console.log("[WebSocket] User input:", input.substring(0, 50) + (input.length > 50 ? "..." : ""))
     console.log("[WebSocket] ══════════════════════════")
     this.send({
       type: "action_start",
-      payload: { user_input: userInput },
+      payload: { user_input: input },
     })
   }
 
-  // Submit clarification answers
+  // ✅ FIXED: Submit clarification answers - ENABLE DEEP RESEARCH
   submitClarificationAnswers(answersString: string) {
     console.log("[WebSocket] ══════════════════════════")
     console.log("[WebSocket] → Submitting clarification")
-    console.log("[WebSocket] Mode: SKIP DEEP RESEARCH")
+    console.log("[WebSocket] Mode: ENABLE DEEP RESEARCH ✅")
     console.log("[WebSocket] Session ID:", this.sessionId)
     console.log("[WebSocket] ══════════════════════════")
 
@@ -307,17 +313,16 @@ export class WebSocketService {
     }
 
     try {
+      // ✅ Send clarification_answers + session_id (backend expects session_id in payload)
       this.send({
         type: "action_start",
         payload: {
-          session_id: this.sessionId,
-          start_at: "report_structurer",
-          research_report: "###Report \n\nAssume research data",
           clarification_answers: answersString,
+          session_id: this.sessionId,
         },
       })
 
-      console.log("[WebSocket] ✓ Clarification sent")
+      console.log("[WebSocket] ✓ Clarification sent - Deep Research will begin")
     } catch (error) {
       console.error("[WebSocket] ✗ Send error:", error)
       this.onError?.("Failed to send clarification")
@@ -325,7 +330,7 @@ export class WebSocketService {
   }
 
   /**
-   * Refinement (Stage 6). Send exactly: action_start → payload (session_id, index, feedback).
+   * ✅ FIXED: Refinement (Stage 6) - Send concept index and feedback
    */
   selectConceptWithFeedback(conceptIndex: number, feedback?: string) {
     if (!this.isConnected()) {
@@ -336,18 +341,18 @@ export class WebSocketService {
 
     const conceptFeedback = (feedback != null && String(feedback).trim()) ? String(feedback).trim() : "NA"
 
-    // Explicit order: session_id → index → feedback
+    // ✅ Payload: index, feedback, session_id (backend expects session_id for concept variant)
     const payload = {
-      session_id: this.sessionId,
       selected_concept_index: conceptIndex,
       concept_feedback: conceptFeedback,
+      session_id: this.sessionId,
     }
 
     const message = { type: "action_start" as const, payload }
 
     console.log("[WebSocket] ══════════════════════════")
     console.log("[WebSocket] → Refinement: action_start")
-    console.log("[WebSocket] → Payload: session_id, index, feedback")
+    console.log("[WebSocket] → Payload: index, feedback")
     console.log("[WebSocket] → Outgoing:", JSON.stringify(message, null, 2))
     console.log("[WebSocket] ══════════════════════════")
 
@@ -367,7 +372,6 @@ export class WebSocketService {
     console.log("[WebSocket] → Type: action_start")
     console.log("[WebSocket] Image ID:", targetImageId)
     console.log("[WebSocket] Message length:", message.length, "chars")
-    console.log("[WebSocket] Session ID:", this.sessionId)
     console.log("[WebSocket] ══════════════════════════")
 
     if (!this.isConnected()) {
@@ -377,13 +381,11 @@ export class WebSocketService {
     }
 
     try {
-      // ✅ Always use action_start (NOT action_response)
       this.send({
         type: "action_start",
         payload: {
-          session_id: this.sessionId,
           target_image_id: targetImageId,
-          message: message.trim() || "NA", // ✅ Default "NA" if empty
+          message: message.trim() || "NA",
         },
       })
 
@@ -391,6 +393,34 @@ export class WebSocketService {
     } catch (error) {
       console.error("[WebSocket] ✗ Send error:", error)
       this.onError?.("Failed to send image feedback")
+    }
+  }
+
+  // ✅ Request BOM generation - uses action_start like all other actions
+  requestBomGeneration() {
+    console.log("[WebSocket] ══════════════════════════")
+    console.log("[WebSocket] → Requesting BOM generation")
+    console.log("[WebSocket] → Type: action_start")
+    console.log("[WebSocket] ══════════════════════════")
+
+    if (!this.isConnected()) {
+      console.error("[WebSocket] ✗ Cannot submit - not connected")
+      this.onError?.("WebSocket not connected. Please refresh the page.")
+      return
+    }
+
+    try {
+      this.send({
+        type: "action_start",
+        payload: {
+          action: "generate_bom",
+        },
+      })
+
+      console.log("[WebSocket] ✓ BOM generation request sent")
+    } catch (error) {
+      console.error("[WebSocket] ✗ Send error:", error)
+      this.onError?.("Failed to request BOM generation")
     }
   }
 

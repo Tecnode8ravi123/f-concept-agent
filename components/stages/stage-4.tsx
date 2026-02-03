@@ -305,15 +305,6 @@ export default function Stage4ConceptVariants({ onNext, agentState, onSelectConc
             </div>
           </Card>
 
-          {/* Debug info */}
-          <Card className="p-3 bg-blue-50 border-blue-200 mb-4 rounded-lg">
-            <p className="text-xs text-blue-800">
-              <strong>Debug:</strong> Backend concepts: {agentState?.generated_concepts?.length || 0} | 
-              Displayed concepts: {concepts.length} | 
-              Variants: {concepts.map(c => c.variant_id).join(', ') || 'none'}
-            </p>
-          </Card>
-
           <div className="grid md:grid-cols-3 gap-6 mb-6">
             {concepts.length === 0 ? (
               <div className="col-span-3 text-center py-8 text-gray-500">
