@@ -8,6 +8,7 @@ import { Lightbulb, ArrowLeft, CheckCircle2, Sparkles, TrendingUp, DollarSign, Z
 import Image from "next/image"
 import MDEditor from '@uiw/react-md-editor'
 import type { AgentState } from "@/lib/websocket-types"
+import { API_BASE_URL } from "@/lib/config"
 import { motion } from "framer-motion"
 
 const transformBackendConcept = (backendConcept: any, index: number): any => {
@@ -115,8 +116,7 @@ export default function Stage4ConceptVariants({ onNext, agentState, onSelectConc
       
       if (thumbnailPath) {
         if (thumbnailPath.startsWith('artifacts/')) {
-          const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || 'https://concept-agent-api.tecnod8.me'
-          return `${apiBaseUrl}/${thumbnailPath}`
+          return `${API_BASE_URL}/${thumbnailPath}`
         }
         return thumbnailPath
       }

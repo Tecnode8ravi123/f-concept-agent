@@ -238,16 +238,17 @@ export default function Home() {
       return
     }
 
-    // ✅ Stage 2 → Stage 3
+    // ✅ Stage 2 → Stage 3: as soon as backend says deep_research or requirement_finalization done (no extra checks)
     if (currentStage === 2) {
-      const clarificationSubmitted = !!agentState.clarification_answers
       const backendMovedToNextStage =
+        agentState.start_at === 'deep_research' ||
         agentState.start_at === 'report_structurer' ||
         agentState.start_at === 'concept_generation' ||
+        agentState.last_completed_stage === 'requirement_finalization' ||
         agentState.last_completed_stage === 'report_structurer'
 
-      if (clarificationSubmitted && backendMovedToNextStage) {
-        console.log('[Page] ✓ Backend confirmed clarification processed, moving to Stage 3')
+      if (backendMovedToNextStage) {
+        console.log('[Page] ✓ Backend confirmed (start_at or last_completed), moving to Stage 3')
 
         setStages(prev => {
           const updated = [...prev]

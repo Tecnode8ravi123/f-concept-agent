@@ -9,6 +9,7 @@ import { finalConcept, finalConceptDiagrams } from "@/lib/mock-data"
 import { robotVariants } from "@/lib/variants-data"
 import type { DiagramImage } from "@/lib/types"
 import type { AgentState } from "@/lib/websocket-types"
+import { API_BASE_URL } from "@/lib/config"
 import { Check, Pencil, Save, ChevronLeft, ChevronRight, X, ZoomIn, Download, Images, Grid3x3, Maximize2, Loader2 } from "lucide-react"
 import { useState, useEffect } from "react"
 import Image from "next/image"
@@ -66,7 +67,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
   const [editDiagramText, setEditDiagramText] = useState("")
   const [isLoadingDiagrams, setIsLoadingDiagrams] = useState(false)
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "https://concept-agent-api.tecnod8.me"
+  const apiBase = API_BASE_URL
 
   // ✅ Use ONLY WebSocket agentState.generated_images – no /api/concepts/.../diagrams fetch (404).
   // Index + feedback sent in Stage 6 → backend response via state_sync → we show Stage 7 when images arrive.

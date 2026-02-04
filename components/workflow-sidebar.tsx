@@ -46,18 +46,6 @@ export function WorkflowSidebar({
         transition={{ duration: 0.3, ease: "easeInOut" }}
         className="border-r border-border bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-950 flex flex-col h-full relative overflow-hidden"
       >
-        {/* Toggle Button */}
-        <div className="absolute top-4 right-2 z-20">
-          <Button
-            onClick={() => setIsCollapsed(false)}
-            size="sm"
-            variant="ghost"
-            className="h-8 w-8 p-0 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </Button>
-        </div>
-
         {/* Vertical Progress Container */}
         <div className="flex-1 flex flex-col items-center justify-center py-8 px-4">
           {/* Progress Circle */}
@@ -98,6 +86,16 @@ export function WorkflowSidebar({
               </span>
             </div>
           </motion.div>
+
+          {/* ✅ TOGGLE BUTTON - Near Progress */}
+          <Button
+            onClick={() => setIsCollapsed(false)}
+            size="sm"
+            variant="ghost"
+            className="h-9 w-9 p-0 mb-6 hover:bg-blue-100 dark:hover:bg-blue-900 rounded-full border-2 border-blue-200 dark:border-blue-800 bg-white dark:bg-gray-800 shadow-md hover:shadow-lg transition-all"
+          >
+            <ChevronRight className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+          </Button>
 
           {/* Vertical Stage Indicators */}
           <div className="flex flex-col items-center gap-3 relative">
@@ -190,26 +188,26 @@ export function WorkflowSidebar({
       transition={{ duration: 0.3, ease: "easeInOut" }}
       className="w-70 border-r border-border bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-950 flex flex-col h-full relative"
     >
-      {/* Toggle Button */}
-      <div className="absolute top-4 right-4 z-20">
-        <Button
-          onClick={() => setIsCollapsed(true)}
-          size="sm"
-          variant="ghost"
-          className="h-8 w-8 p-0 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </Button>
-      </div>
-
       {/* Header with Progress */}
       <div className="p-4 border-b border-border bg-gradient-to-r from-gray-700 via-slate-700 to-gray-800 shadow-lg">
-        <div className="space-y-1.5 pr-8">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs text-gray-50">
             <span>Overall Progress</span>
             <span className="font-semibold">{Math.round(progress)}%</span>
           </div>
-          <Progress value={progress} className="h-1.5 bg-gray-500/30" />
+          <div className="flex items-center gap-2">
+            <Progress value={progress} className="h-1.5 bg-gray-500/30 flex-1" />
+            
+            {/* ✅ TOGGLE BUTTON - Next to Progress Bar */}
+            <Button
+              onClick={() => setIsCollapsed(true)}
+              size="sm"
+              variant="ghost"
+              className="h-7 w-7 p-0 hover:bg-white/20 rounded-full shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4 text-white" />
+            </Button>
+          </div>
         </div>
         {progress === 100 && onRestart && (
           <Button

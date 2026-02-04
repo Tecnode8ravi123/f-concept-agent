@@ -1,5 +1,8 @@
+// Deployed backend: https://concept-agent-api.tecnod8.me/docs
+const DEPLOYED_API_URL = "https://concept-agent-api.tecnod8.me"
+
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+  process.env.NEXT_PUBLIC_API_URL || DEPLOYED_API_URL
 
 export const WS_BASE_URL = (() => {
   const wsUrl = process.env.NEXT_PUBLIC_WS_URL
@@ -11,7 +14,7 @@ export const WS_BASE_URL = (() => {
   } else if (apiUrl.startsWith('http://')) {
     return apiUrl.replace('http://', 'ws://')
   }
-  return "ws://localhost:8000"
+  return "wss://concept-agent-api.tecnod8.me"
 })()
 
 export const WORKFLOW_TYPE =
@@ -38,6 +41,8 @@ export const API_ENDPOINTS = {
     `${API_BASE_URL}/api/workflow/${projectId}/stage/${stageId}/complete`,
   THINKING_STEPS: (projectId: string, stageId: number) =>
     `${API_BASE_URL}/api/workflow/${projectId}/stage/${stageId}/thinking`,
+  THINKING_STREAM: (projectId: string, stageId: number) =>
+    `${API_BASE_URL}/api/workflow/${projectId}/stage/${stageId}/thinking/stream`,
   CONCEPT_DIAGRAMS: (projectId: string) => `${API_BASE_URL}/api/concepts/${projectId}/diagrams`,
   CONCEPT_UPDATE: (projectId: string) => `${API_BASE_URL}/api/concepts/${projectId}/update`,
   REQUIREMENTS_UPDATE: (projectId: string) => `${API_BASE_URL}/api/requirements/${projectId}/update`,
