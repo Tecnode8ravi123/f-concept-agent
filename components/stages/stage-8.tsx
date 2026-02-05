@@ -1,172 +1,315 @@
 "use client"
 
-import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import type { AgentState } from "@/lib/websocket-types"
-import { PartyPopper, Check, Pencil, Save } from "lucide-react"
-import { useState, useEffect } from "react"
-import MDEditor from "@uiw/react-md-editor"
+import { 
+  CheckCircle2, 
+  Download, 
+  FileText, 
+  Loader2, 
+  Package, 
+  ArrowRight,
+  Sparkles,
+  Copy,
+  Share2,
+  PrinterIcon
+} from "lucide-react"
+import { motion, AnimatePresence } from "framer-motion"
+import { useState } from "react"
+import MDEditor from '@uiw/react-md-editor'
 
-type Stage8Props = {
+interface Stage8Props {
   agentState?: AgentState | null
 }
 
-export default function Stage8NextSteps({ agentState }: Stage8Props) {
-  // BOM from backend - jo backend generate karke bhejega wahi dikhega (editable like final concept)
-  // ✅ Ensure bomFromBackend is always a string (backend may send object/undefined)
-  const bomFromBackend = typeof agentState?.bom_markdown === 'string' ? agentState.bom_markdown : ""
-  const [bomMarkdown, setBomMarkdown] = useState(bomFromBackend)
-  const [isEditingBom, setIsEditingBom] = useState(false)
-  // ✅ Safe trim check - ensure bomMarkdown is string before calling .trim()
-  const hasBom = (typeof bomMarkdown === 'string' ? bomMarkdown.trim() : "").length > 0
+export function Stage8CompletionDashboard({ agentState }: Stage8Props) {
+  const [copied, setCopied] = useState(false)
+  
+  // ✅ FIX: Access nested property
+  const bomMarkdown = agentState?.bom_markdown?.bom_markdown || ""
+  const isLoading = !bomMarkdown
 
-  const nextStepModules = agentState?.next_step_modules ?? []
+  const handleDownload = () => {
+    if (!bomMarkdown) return
+    
+    const blob = new Blob([bomMarkdown], { type: 'text/markdown' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `BOM_Report_${new Date().toISOString().split('T')[0]}.md`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
 
-  // Backend se bom_markdown aaye to sync
-  useEffect(() => {
-    if (bomFromBackend && typeof bomFromBackend === 'string') {
-      setBomMarkdown(bomFromBackend)
+  const handleCopy = () => {
+    if (!bomMarkdown) return
+    
+    navigator.clipboard.writeText(bomMarkdown)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  const handlePrint = () => {
+    window.print()
+  }
+
+  const handleShare = () => {
+    if (!bomMarkdown) return
+    
+    const shareData = {
+      title: 'Engineering BOM Report',
+      text: 'Check out this Bill of Materials report',
     }
-  }, [bomFromBackend])
+    
+    if (navigator.share) {
+      navigator.share(shareData).catch(err => console.log('Share failed:', err))
+    } else {
+      handleDownload()
+    }
+  }
 
-  const handleSaveBom = () => {
-    setIsEditingBom(false)
-    // TODO: Optionally send updated BOM to backend via WebSocket when API is ready
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 flex items-center justify-center p-6">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.3 }}
+        >
+          <Card className="p-12 max-w-2xl text-center shadow-2xl border-0 rounded-2xl bg-white">
+            <motion.div
+              animate={{ rotate: 360 }}
+              transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+              className="mx-auto mb-6"
+            >
+              <Loader2 className="w-16 h-16 text-indigo-600" />
+            </motion.div>
+            
+            <h2 className="text-3xl font-bold text-gray-900 mb-4">
+              Generating Bill of Materials
+            </h2>
+            
+            <p className="text-gray-600 mb-8 text-lg">
+              Our AI is analyzing your final concept and generating a comprehensive BOM report with cost estimates, part numbers, and technical specifications.
+            </p>
+
+            <div className="space-y-3 text-left bg-gradient-to-br from-indigo-50 to-blue-50 p-6 rounded-xl">
+              <motion.div
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.2 }}
+                className="flex items-center gap-3"
+              >
+                <div className="w-2 h-2 bg-indigo-600 rounded-full animate-pulse" />
+                <span className="text-sm text-gray-700">Processing component breakdown...</span>
+              </motion.div>
+              
+              <motion.div
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.4 }}
+                className="flex items-center gap-3"
+              >
+                <div className="w-2 h-2 bg-indigo-600 rounded-full animate-pulse" />
+                <span className="text-sm text-gray-700">Calculating cost estimates...</span>
+              </motion.div>
+              
+              <motion.div
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.6 }}
+                className="flex items-center gap-3"
+              >
+                <div className="w-2 h-2 bg-indigo-600 rounded-full animate-pulse" />
+                <span className="text-sm text-gray-700">Formatting technical specifications...</span>
+              </motion.div>
+            </div>
+
+            <p className="text-sm text-gray-500 mt-6">
+              This may take 30-60 seconds depending on complexity
+            </p>
+          </Card>
+        </motion.div>
+      </div>
+    )
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50">
-      <header className="border-b border-gray-200 bg-white/80 backdrop-blur-md px-6 py-4 sticky top-0 z-10">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
+      <header className="border-b border-gray-200 bg-white/80 backdrop-blur-md px-6 py-4 sticky top-0 z-10 print:hidden">
         <div className="flex items-center justify-between max-w-7xl mx-auto">
           <div className="flex items-center gap-3">
-            <div className="w-2 h-8 bg-gradient-to-b from-purple-600 to-pink-600 rounded-full" />
-            <h1 className="text-2xl font-bold bg-gradient-to-r from-purple-700 to-pink-600 bg-clip-text text-transparent">
-              Stage 8: Next Steps Dashboard
+            <div className="w-2 h-8 bg-gradient-to-b from-green-600 to-emerald-600 rounded-full" />
+            <h1 className="text-2xl font-bold bg-gradient-to-r from-green-700 to-emerald-600 bg-clip-text text-transparent">
+              Stage 8: Bill of Materials & Completion
             </h1>
           </div>
+          
+          <Badge className="bg-gradient-to-r from-green-600 to-emerald-600 text-white px-4 py-2 text-sm font-semibold shadow-lg">
+            <CheckCircle2 className="w-4 h-4 mr-2" />
+            Workflow Complete
+          </Badge>
         </div>
       </header>
 
-      <div className="max-w-6xl mx-auto p-8">
-        <Card className="p-10 bg-white shadow-2xl border-0 rounded-2xl">
-          <div className="flex items-center gap-3 mb-3">
-            <PartyPopper className="w-8 h-8 text-purple-600" />
-            <h2 className="text-4xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
-              Your Engineering Concept is Ready!
-            </h2>
-          </div>
-          <div className="h-1.5 w-32 bg-gradient-to-r from-purple-600 via-pink-600 to-orange-600 rounded-full mb-8" />
-
-          <Card className="p-6 bg-gradient-to-r from-green-50 to-emerald-50 border-green-200 mb-8 rounded-xl shadow-sm">
-            <div className="flex items-start gap-3">
-              <Check className="w-6 h-6 text-green-700 shrink-0 mt-1" />
-              <div>
-                <p className="font-bold text-green-900 text-lg mb-2">
-                  Project Complete: Engineering Project System
-                </p>
-                <p className="text-sm text-green-900">
-                  All 7 workflow stages completed successfully. Your final concept is ready for next steps.
-                </p>
-              </div>
-            </div>
-          </Card>
-
-          {/* Bill of Materials - Editable like Final Concept Report */}
-          <section className="mb-10">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-1.5 h-8 bg-gradient-to-b from-amber-600 to-orange-600 rounded-full" />
-                <div>
-                  <h3 className="text-2xl font-bold text-gray-800">Bill of Materials (BOM)</h3>
-                  <p className="text-sm text-gray-500">
-                    {hasBom ? "Edit the BOM report below as needed" : "BOM will appear when backend sends it via state_sync"}
+      <div className="max-w-7xl mx-auto p-6">
+        <AnimatePresence>
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="space-y-6"
+          >
+            <Card className="p-8 bg-gradient-to-br from-green-50 via-emerald-50 to-teal-50 border-2 border-green-200 rounded-2xl shadow-lg print:shadow-none">
+              <div className="flex items-start gap-6">
+                <motion.div
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: "spring", stiffness: 200, delay: 0.2 }}
+                  className="bg-gradient-to-br from-green-600 to-emerald-600 rounded-full p-4 shadow-xl"
+                >
+                  <Sparkles className="w-8 h-8 text-white" />
+                </motion.div>
+                
+                <div className="flex-1">
+                  <h2 className="text-3xl font-bold text-gray-900 mb-3">
+                    🎉 Engineering Project Complete!
+                  </h2>
+                  <p className="text-gray-700 text-lg leading-relaxed">
+                    Your comprehensive Bill of Materials has been generated. Review the detailed breakdown below.
                   </p>
                 </div>
               </div>
-              {hasBom && (
-                <>
-                  {!isEditingBom ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setIsEditingBom(true)}
-                      className="gap-2 hover:bg-gray-50"
-                    >
-                      <Pencil className="w-4 h-4" />
-                      Edit BOM Report
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="default"
-                      size="sm"
-                      onClick={handleSaveBom}
-                      className="gap-2 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 shadow-md"
-                    >
-                      <Save className="w-4 h-4" />
-                      Save Changes
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
+            </Card>
 
-            {hasBom ? (
-              isEditingBom ? (
-                <div data-color-mode="light" className="mb-6">
-                  <MDEditor
-                    value={bomMarkdown}
-                    onChange={(val) => setBomMarkdown(val || "")}
-                    height={500}
-                    preview="edit"
-                  />
+            <Card className="p-6 bg-white shadow-xl border-0 rounded-2xl print:hidden">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-3">
+                  <Package className="w-6 h-6 text-indigo-600" />
+                  <h3 className="text-xl font-bold text-gray-900">BOM Report Actions</h3>
                 </div>
-              ) : (
-                <Card className="p-8 bg-gradient-to-br from-amber-50/50 to-orange-50/50 border-l-4 border-l-amber-600 shadow-lg rounded-xl mb-6">
-                  <div data-color-mode="light" className="prose prose-sm max-w-none">
-                    <MDEditor.Markdown source={bomMarkdown} />
-                  </div>
-                </Card>
-              )
-            ) : (
-              <Card className="p-12 bg-gray-50 border-2 border-dashed border-gray-300 rounded-xl mb-6 text-center">
-                <p className="text-gray-500 mb-2">BOM will appear here</p>
-                <p className="text-sm text-gray-400">
-                  Backend will send bom_markdown via state_sync. It will show automatically when ready.
-                </p>
-              </Card>
-            )}
-          </section>
-
-          {/* Next Steps */}
-          <div>
-            <div className="flex items-center gap-2 mb-4">
-              <span className="text-2xl">🎯</span>
-              <h3 className="text-2xl font-bold text-gray-800">Choose Your Next Step</h3>
-            </div>
-            <p className="text-base text-gray-600 mb-6">
-              Select from the modular features below to continue developing your engineering concept.
-            </p>
-
-            <div className="grid md:grid-cols-3 gap-6 mb-8">
-              {nextStepModules.length === 0 ? (
-                <div className="col-span-full p-8 text-center text-gray-500 border-2 border-dashed border-gray-200 rounded-xl bg-gray-50">
-                  Next steps will appear when backend provides them via state_sync
-                </div>
-              ) : nextStepModules.map((module) => (
-                <Card key={module.id} className="p-6 hover:shadow-2xl transition-all cursor-pointer group border-2 border-gray-200 hover:border-purple-300 rounded-xl bg-white">
-                  <div className="text-5xl mb-4">{module.icon}</div>
-                  <h4 className="text-xl font-bold mb-3 text-gray-800">{module.name}</h4>
-                  <p className="text-sm text-gray-600 mb-4 leading-relaxed">{module.description}</p>
-                  <Button className="w-full bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 group-hover:shadow-lg text-white" size="sm">
-                    {module.action}
+                
+                <div className="flex gap-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCopy}
+                    className="gap-2 hover:bg-gray-50"
+                  >
+                    {copied ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 text-green-600" />
+                        Copied!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" />
+                        Copy
+                      </>
+                    )}
                   </Button>
-                </Card>
-              ))}
-            </div>
 
-          </div>
-        </Card>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handlePrint}
+                    className="gap-2 hover:bg-gray-50"
+                  >
+                    <PrinterIcon className="w-4 h-4" />
+                    Print
+                  </Button>
+                  
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleShare}
+                    className="gap-2 hover:bg-gray-50"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    Share
+                  </Button>
+                  
+                  <Button
+                    size="sm"
+                    onClick={handleDownload}
+                    className="gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white shadow-lg"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download
+                  </Button>
+                </div>
+              </div>
+
+              {/* BOM Content - same markdown style as Stage 7 */}
+              <Card className="p-8 bg-gradient-to-br from-slate-50 to-gray-50 border-l-4 border-l-blue-600 shadow-lg rounded-xl">
+                <div data-color-mode="light" className="prose prose-sm max-w-none">
+                  <MDEditor.Markdown source={bomMarkdown} />
+                </div>
+              </Card>
+            </Card>
+
+            <Card className="p-8 bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 border-2 border-blue-200 rounded-2xl shadow-lg">
+              <div className="flex items-start gap-4 mb-6">
+                <div className="bg-gradient-to-br from-blue-600 to-indigo-600 rounded-full p-3 shadow-lg">
+                  <ArrowRight className="w-6 h-6 text-white" />
+                </div>
+                <div>
+                  <h3 className="text-2xl font-bold text-gray-900 mb-2">Next Steps</h3>
+                  <p className="text-gray-700">Continue your engineering journey</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <motion.div whileHover={{ scale: 1.02 }} className="p-5 bg-white rounded-xl shadow-md">
+                  <h4 className="font-bold text-gray-900 mb-2">Procurement Planning</h4>
+                  <p className="text-sm text-gray-600">Source components and negotiate with suppliers</p>
+                </motion.div>
+
+                <motion.div whileHover={{ scale: 1.02 }} className="p-5 bg-white rounded-xl shadow-md">
+                  <h4 className="font-bold text-gray-900 mb-2">Technical Review</h4>
+                  <p className="text-sm text-gray-600">Share with engineering team for validation</p>
+                </motion.div>
+
+                <motion.div whileHover={{ scale: 1.02 }} className="p-5 bg-white rounded-xl shadow-md">
+                  <h4 className="font-bold text-gray-900 mb-2">Cost Optimization</h4>
+                  <p className="text-sm text-gray-600">Analyze and explore alternatives</p>
+                </motion.div>
+
+                <motion.div whileHover={{ scale: 1.02 }} className="p-5 bg-white rounded-xl shadow-md">
+                  <h4 className="font-bold text-gray-900 mb-2">Documentation</h4>
+                  <p className="text-sm text-gray-600">Export and integrate into documentation</p>
+                </motion.div>
+              </div>
+            </Card>
+
+            <div className="flex gap-4 print:hidden">
+              <Button
+                variant="outline"
+                size="lg"
+                className="flex-1"
+                onClick={() => window.location.reload()}
+              >
+                Start New Project
+              </Button>
+              
+              <Button
+                size="lg"
+                onClick={handleDownload}
+                className="flex-1 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white shadow-lg"
+              >
+                <FileText className="w-5 h-5 mr-2" />
+                Export Full Report
+              </Button>
+            </div>
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   )
 }
+
+export default Stage8CompletionDashboard

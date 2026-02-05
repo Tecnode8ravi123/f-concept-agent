@@ -38,47 +38,17 @@ export function useWebSocket() {
       }
 
       wsService.onStateSync = (state: AgentState) => {
-        console.log('[useWebSocket] ━━━ STATE SYNC ━━━')
-        console.log('[useWebSocket] Stage:', state.last_completed_stage)
-        console.log('[useWebSocket] Action:', state.pending_user_action)
-        console.log('[useWebSocket] Questions:', state.clarification_questions?.length || 0)
-        console.log('[useWebSocket] Research:', state.research_report?.length || 0)
-        console.log('[useWebSocket] Concepts:', state.generated_concepts?.length || 0)
-        console.log('[useWebSocket] Images:', state.generated_images?.length || 0)
-
-        // ✅ IMPORTANT: Log full concepts array to debug
-        if (state.generated_concepts && state.generated_concepts.length > 0) {
-          console.log('[useWebSocket] ──────────────────────────')
-          console.log('[useWebSocket] 📦 Full generated_concepts array:')
-          state.generated_concepts.forEach((concept, idx) => {
-            console.log(`[useWebSocket] Concept ${idx}:`, {
-              variant_id: concept.variant_id,
-              objective: concept.objective,
-              has_report_text: !!concept.report_text,
-              report_text_length: concept.report_text?.length || 0,
-              concept_id: concept.concept_id,
-              name: concept.name
-            })
-          })
-          console.log('[useWebSocket] ──────────────────────────')
-        }
-
-        console.log('[useWebSocket] ━━━━━━━━━━━━━━━━━━━')
-
-        // ✅ MERGE generated_concepts: backend may send 1-at-a-time or all-3. Accumulate by variant_id.
         setAgentState(prevState => {
           const prevConcepts = prevState?.generated_concepts || []
           const newConcepts = state.generated_concepts || []
 
           if (newConcepts.length === 0) {
             if (prevConcepts.length > 0) {
-              console.log('[useWebSocket] 🔄 No concepts in sync – preserving', prevConcepts.length)
               return { ...state, generated_concepts: prevConcepts }
             }
             return state
           }
 
-          // Merge: update existing by variant_id, append new. Keep backend order for new ones.
           const merged = [...prevConcepts]
           for (const c of newConcepts) {
             const vid = (c as any).variant_id
@@ -89,7 +59,6 @@ export function useWebSocket() {
               merged.push({ ...c })
             }
           }
-          console.log('[useWebSocket] ✅ Merged concepts: prev', prevConcepts.length, '+ new', newConcepts.length, '→ total', merged.length, '| variants:', merged.map((c: any) => c.variant_id).join(', '))
           return { ...state, generated_concepts: merged }
         })
 
@@ -99,36 +68,35 @@ export function useWebSocket() {
       }
 
       wsService.onStatusUpdate = (status: string, stage?: string) => {
-        console.log('[useWebSocket] Status:', status, 'Stage:', stage)
         setCurrentStatus(status)
         if (stage) setCurrentStage(stage)
       }
 
       wsService.onThinkingStep = (stepId: string, title: string, status: string) => {
         setThinkingSteps(prev => {
-          const existing = prev.find(s => s.step_id === stepId)
+          const existing = prev.find(s => s.id === stepId)
           if (existing) {
-            return prev.map(s => s.step_id === stepId ? { ...s, status } : s)
+            return prev.map(s => s.id === stepId ? { ...s, status } : s)
           }
-          return [...prev, { step_id: stepId, title, status, substeps: [] }]
+          return [...prev, { id: stepId, title, status, substeps: [] }]
         })
       }
 
       wsService.onThinkingSubstep = (stepId: string, substepId: string, description: string, status: string) => {
         setThinkingSteps(prev => prev.map(step => {
-          if (step.step_id === stepId) {
-            const existingSubstep = step.substeps?.find(s => s.substep_id === substepId)
+          if (step.id === stepId) {
+            const existingSubstep = step.substeps?.find(s => s.id === substepId)
             if (existingSubstep) {
               return {
                 ...step,
                 substeps: step.substeps?.map(s =>
-                  s.substep_id === substepId ? { ...s, status } : s
+                  s.id === substepId ? { ...s, status } : s
                 ) || []
               }
             }
             return {
               ...step,
-              substeps: [...(step.substeps || []), { substep_id: substepId, description, status }]
+              substeps: [...(step.substeps || []), { id: substepId, description, status }]
             }
           }
           return step
@@ -161,17 +129,14 @@ export function useWebSocket() {
     }
   }, [])
 
-  // ✅ CORRECTED: Accept string parameter (not array)
   const submitClarificationAnswers = useCallback((answersString: string) => {
     if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      console.log('[useWebSocket] → Submitting clarification')
       wsServiceRef.current.submitClarificationAnswers(answersString)
     } else {
       console.error('[useWebSocket] ✗ Not connected')
     }
   }, [])
 
-  // ✅ Send concept index + feedback together in one message (action_start)
   const selectConceptWithFeedback = useCallback((conceptIndex: number, feedback?: string) => {
     if (!wsServiceRef.current) {
       console.error('[useWebSocket] ✗ WebSocket service not initialized')
@@ -183,9 +148,6 @@ export function useWebSocket() {
       return
     }
 
-    console.log('[useWebSocket] → Sending concept selection + feedback together')
-    console.log('[useWebSocket]   Index:', conceptIndex)
-    console.log('[useWebSocket]   Feedback:', feedback || 'NA')
     wsServiceRef.current.selectConceptWithFeedback(conceptIndex, feedback)
   }, [isConnected])
 
@@ -197,10 +159,8 @@ export function useWebSocket() {
     }
   }, [])
 
-  // ✅ Request BOM generation - same action_start pattern
   const requestBomGeneration = useCallback(() => {
     if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      console.log('[useWebSocket] → Requesting BOM generation')
       wsServiceRef.current.requestBomGeneration()
     } else {
       console.error('[useWebSocket] ✗ Not connected')

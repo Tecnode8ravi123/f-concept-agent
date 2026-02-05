@@ -4,16 +4,16 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { finalConcept, finalConceptDiagrams } from "@/lib/mock-data"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { finalConcept } from "@/lib/mock-data"
 import { robotVariants } from "@/lib/variants-data"
 import type { DiagramImage } from "@/lib/types"
 import type { AgentState } from "@/lib/websocket-types"
 import { API_BASE_URL } from "@/lib/config"
-import { Check, Pencil, Save, ChevronLeft, ChevronRight, X, ZoomIn, Download, Images, Grid3x3, Maximize2, Loader2 } from "lucide-react"
+import { Check, Pencil, Save, ChevronLeft, ChevronRight, X, ZoomIn, Grid3x3, Maximize2, Loader2, ImageOff } from "lucide-react"
 import { useState, useEffect } from "react"
 import Image from "next/image"
-import MDEditor from '@uiw/react-md-editor';
+import MDEditor from '@uiw/react-md-editor'
 import { motion, AnimatePresence } from "framer-motion"
 
 interface Stage7Props {
@@ -32,7 +32,6 @@ export function Stage7FinalConcept({
   const selectedIndex = selectedConceptIndex ?? 0
   const selectedVariant = robotVariants[selectedIndex]
 
-  // Create initial markdown content combining everything
   const initialMarkdown = `# Final Concept: ${selectedVariant.variant_id}
 
 ${selectedVariant.objective}
@@ -59,18 +58,19 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
 
   const [isEditing, setIsEditing] = useState(false)
   const [markdownContent, setMarkdownContent] = useState(initialMarkdown)
-  const [diagrams, setDiagrams] = useState<DiagramImage[]>(finalConceptDiagrams)
+  const [diagrams, setDiagrams] = useState<DiagramImage[]>([])
   const [editingDiagram, setEditingDiagram] = useState<DiagramImage | null>(null)
   const [imageFeedback, setImageFeedback] = useState("")
   const [isRegenerating, setIsRegenerating] = useState(false)
   const [selectedDiagramIndex, setSelectedDiagramIndex] = useState<number | null>(null)
-  const [editDiagramText, setEditDiagramText] = useState("")
   const [isLoadingDiagrams, setIsLoadingDiagrams] = useState(false)
+  
+  // ✅ Progressive image loading states
+  const [loadedImages, setLoadedImages] = useState<Set<string>>(new Set())
 
   const apiBase = API_BASE_URL
 
-  // ✅ Use ONLY WebSocket agentState.generated_images – no /api/concepts/.../diagrams fetch (404).
-  // Index + feedback sent in Stage 6 → backend response via state_sync → we show Stage 7 when images arrive.
+  // ✅ Load images from WebSocket state
   useEffect(() => {
     if (!agentState?.generated_images || agentState.generated_images.length === 0) {
       setDiagrams([])
@@ -105,12 +105,9 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
   const handleRegenerateImage = () => {
     if (editingDiagram && imageFeedback.trim() && submitImageFeedback) {
       setIsRegenerating(true)
-      // Submit image feedback via WebSocket
       const imageId = parseInt(editingDiagram.id) || 0
       submitImageFeedback(imageId, imageFeedback)
       
-      // Note: Backend will send updated image via WebSocket state_sync
-      // For now, we'll keep the dialog open and wait for state update
       setTimeout(() => {
         setIsRegenerating(false)
         setEditingDiagram(null)
@@ -131,14 +128,9 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
     }
   }
 
-  const handleSaveDiagramEdit = () => {
-    if (editingDiagram) {
-      const updatedDiagrams = diagrams.map(diagram =>
-        diagram.id === editingDiagram.id ? { ...diagram, description: editDiagramText } : diagram
-      )
-      setDiagrams(updatedDiagrams)
-      setEditingDiagram(null)
-    }
+  // ✅ Track image load completion
+  const handleImageLoad = (imageId: string) => {
+    setLoadedImages(prev => new Set(prev).add(imageId))
   }
 
   const containerVariants = {
@@ -168,11 +160,11 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 flex items-center justify-center">
         <Card className="p-10 max-w-lg text-center">
           <Loader2 className="w-14 h-14 mx-auto mb-4 text-indigo-600 animate-spin" />
-          <h2 className="text-xl font-bold text-gray-900 mb-2">Waiting for backend</h2>
+          <h2 className="text-xl font-bold text-gray-900 mb-2">Loading Generated Images</h2>
           <p className="text-gray-600 mb-4">
-            Index + feedback sent. Backend is generating images. We&apos;ll show Stage 7 as soon as the response arrives.
+            Backend is sending image generation results. Please wait...
           </p>
-          <p className="text-sm text-gray-500">No extra API calls – using WebSocket state only.</p>
+          <p className="text-sm text-gray-500">Using WebSocket state only.</p>
         </Card>
       </div>
     )
@@ -245,7 +237,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
               </div>
             </Card>
 
-            {/* Markdown Editor/Viewer for entire final concept */}
+            {/* Markdown Editor/Viewer */}
             {isEditing ? (
               <div data-color-mode="light" className="mb-8">
                 <MDEditor
@@ -264,7 +256,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
             )}
 
             <div className="space-y-8">
-              {/* Technical Diagrams Section - Beautiful Gallery */}
+              {/* Technical Diagrams Section - Progressive Loading */}
               <motion.section
                 initial="hidden"
                 animate="visible"
@@ -286,83 +278,102 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                   </div>
                 </div>
 
-                {/* Beautiful Grid Gallery - Show All Images */}
+                {/* ✅ Progressive Image Loading Grid */}
                 <motion.div 
                   className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
                   variants={containerVariants}
                 >
-                  {diagrams.map((diagram, index) => (
-                    <motion.div
-                      key={diagram.id}
-                      variants={itemVariants}
-                      whileHover={{ y: -8, transition: { duration: 0.2 } }}
-                    >
-                      <Card className="overflow-hidden border-2 border-gray-200 hover:border-indigo-400 hover:shadow-2xl transition-all duration-300 group bg-white rounded-xl">
-                        <div
-                          className="relative aspect-video bg-gradient-to-br from-gray-100 to-gray-200 cursor-pointer overflow-hidden"
-                          onClick={() => setSelectedDiagramIndex(index)}
-                        >
-                          <Image
-                            src={diagram.imageUrl || "/placeholder.svg"}
-                            alt={diagram.title}
-                            fill
-                            className="object-contain p-2 group-hover:scale-105 transition-transform duration-500"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/0 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                            <div className="absolute bottom-0 left-0 right-0 p-4 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-300">
-                              <div className="flex items-center gap-2 text-white">
-                                <Maximize2 className="w-5 h-5" />
-                                <span className="text-sm font-medium">Click to expand</span>
+                  {diagrams.map((diagram, index) => {
+                    const isLoaded = loadedImages.has(diagram.id)
+                    
+                    return (
+                      <motion.div
+                        key={diagram.id}
+                        variants={itemVariants}
+                        whileHover={{ y: -8, transition: { duration: 0.2 } }}
+                      >
+                        <Card className="overflow-hidden border-2 border-gray-200 hover:border-indigo-400 hover:shadow-2xl transition-all duration-300 group bg-white rounded-xl">
+                          <div
+                            className="relative aspect-video bg-gradient-to-br from-gray-100 to-gray-200 cursor-pointer overflow-hidden rounded-xl"
+                            onClick={() => setSelectedDiagramIndex(index)}
+                          >
+                            {/* Placeholder - Stage 4 jaisa thumbnail style, jab tak image load na ho */}
+                            {!isLoaded && (
+                              <div className="absolute inset-0 flex flex-col items-center justify-center z-10">
+                                <ImageOff className="w-12 h-12 text-gray-400 mb-2" />
+                                <p className="text-gray-500 text-sm">Image loading...</p>
+                              </div>
+                            )}
+                            
+                            <Image
+                              src={diagram.imageUrl || "/placeholder.svg"}
+                              alt={diagram.title}
+                              fill
+                              className={`object-cover transition-opacity duration-500 ${
+                                isLoaded ? 'opacity-100' : 'opacity-0'
+                              }`}
+                              onLoad={() => handleImageLoad(diagram.id)}
+                              loading="lazy"
+                            />
+                            
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/0 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                              <div className="absolute bottom-0 left-0 right-0 p-4 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-300">
+                                <div className="flex items-center gap-2 text-white">
+                                  <Maximize2 className="w-5 h-5" />
+                                  <span className="text-sm font-medium">Click to expand</span>
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                            <div className="bg-white/20 backdrop-blur-sm rounded-full p-4">
-                              <ZoomIn className="w-8 h-8 text-white drop-shadow-lg" />
+                            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                              <div className="bg-white/20 backdrop-blur-sm rounded-full p-4">
+                                <ZoomIn className="w-8 h-8 text-white drop-shadow-lg" />
+                              </div>
+                            </div>
+                            
+                            {/* Badge */}
+                            <div className="absolute top-3 left-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-3 py-1 rounded-full text-xs font-bold shadow-lg">
+                              #{index + 1}
                             </div>
                           </div>
-                          {/* Badge with number */}
-                          <div className="absolute top-3 left-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-3 py-1 rounded-full text-xs font-bold shadow-lg">
-                            #{index + 1}
-                          </div>
-                        </div>
-                        <div className="p-4">
-                          <div className="flex items-start justify-between gap-3 mb-3">
-                            <div className="flex-1 min-w-0">
-                              <h4 className="font-bold text-gray-800 text-base mb-1 truncate">{diagram.title}</h4>
-                              <p className="text-sm text-gray-600 line-clamp-2">{diagram.description}</p>
+                          <div className="p-4">
+                            <div className="flex items-start justify-between gap-3 mb-3">
+                              <div className="flex-1 min-w-0">
+                                <h4 className="font-bold text-gray-800 text-base mb-1 truncate">{diagram.title}</h4>
+                                <p className="text-sm text-gray-600 line-clamp-2">{diagram.description}</p>
+                              </div>
                             </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleEditDiagram(diagram)
+                              }}
+                              className="w-full hover:bg-indigo-50 hover:border-indigo-300 transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5 mr-1.5" />
+                              Edit Image
+                            </Button>
                           </div>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleEditDiagram(diagram)
-                            }}
-                            className="w-full hover:bg-indigo-50 hover:border-indigo-300 transition-colors"
-                          >
-                            <Pencil className="w-3.5 h-3.5 mr-1.5" />
-                            Edit Image
-                          </Button>
-                        </div>
-                      </Card>
-                    </motion.div>
-                  ))}
+                        </Card>
+                      </motion.div>
+                    )
+                  })}
                 </motion.div>
               </motion.section>
 
+              {/* ✅ Button triggers BOM generation */}
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.5 }}
               >
                 <Button 
-                  onClick={onNext} 
+                  onClick={onNext}
                   size="lg" 
                   className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 shadow-lg shadow-green-500/30 text-white text-lg py-6"
                 >
-                  Complete & View Next Steps →
+                  Complete & Generate BOM Report →
                 </Button>
               </motion.div>
             </div>
@@ -370,7 +381,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
         </motion.div>
       </div>
 
-      {/* Dialog for viewing single diagram with navigation - Larger size */}
+      {/* Full Screen Image Viewer Dialog */}
       <AnimatePresence>
         {selectedDiagramIndex !== null && (
           <Dialog
@@ -398,7 +409,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                     <X className="w-5 h-5" />
                   </Button>
 
-                  {/* Navigation arrows */}
+                  {/* Navigation */}
                   {selectedDiagramIndex > 0 && (
                     <Button
                       variant="ghost"
@@ -420,13 +431,14 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                     </Button>
                   )}
 
-                  {/* Main image - Larger view */}
+                  {/* Main image */}
                   <div className="relative w-full h-[80vh] bg-black">
                     <Image
                       src={diagrams[selectedDiagramIndex].imageUrl || "/placeholder.svg"}
                       alt={diagrams[selectedDiagramIndex].title}
                       fill
                       className="object-contain"
+                      priority
                     />
                   </div>
 
@@ -489,14 +501,13 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
         )}
       </AnimatePresence>
 
-      {/* Edit Image Dialog - Larger and clearer view */}
+      {/* Edit Image Dialog */}
       <Dialog open={!!editingDiagram} onOpenChange={() => { setEditingDiagram(null); setImageFeedback(""); }}>
         <DialogContent className="max-w-5xl rounded-xl p-6">
           <DialogHeader className="pb-4">
             <DialogTitle className="text-xl font-semibold">Edit Image: {editingDiagram?.title}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            {/* Large Image Preview */}
             {editingDiagram && (
               <div className="relative w-full h-[60vh] bg-gradient-to-br from-gray-100 to-gray-200 rounded-lg overflow-hidden border-2 border-gray-300">
                 <Image
@@ -508,7 +519,6 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
               </div>
             )}
             
-            {/* Feedback Input */}
             <div>
               <Label className="text-sm font-semibold mb-2 block">Describe the changes you want:</Label>
               <Textarea

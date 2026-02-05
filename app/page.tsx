@@ -5,16 +5,18 @@ import dynamic from "next/dynamic"
 import { WorkflowSidebar } from "@/components/workflow-sidebar"
 import { Navbar } from "@/components/navbar"
 import { ThinkingLoader } from "@/components/thinking-loader"
-import Stage1 from "@/components/stages/stage-1"
+import { Stage1InitialRequirements as Stage1 } from "@/components/stages/stage-1"
 import Stage2 from "@/components/stages/stage-2"
 import Stage3 from "@/components/stages/stage-3"
 import Stage4 from "@/components/stages/stage-4"
-import Stage6 from "@/components/stages/stage-6"
+import { Stage6Refinement as Stage6 } from "@/components/stages/stage-6"
 import Stage7 from "@/components/stages/stage-7"
-import Stage8 from "@/components/stages/stage-8"
+import { Stage8CompletionDashboard as Stage8 } from "@/components/stages/stage-8"
 import { WelcomeScreen } from "@/components/welcome-screen"
+import { StageResponsePanel } from "@/components/ui/stage-response-panel"
 import type { WorkflowStage, ThinkingProcess } from "@/lib/types"
 import { useWebSocket } from "@/hooks/use-websocket"
+import { useStageHistory } from "@/hooks/use-stage-history"
 
 const CustomCursor = dynamic(
   () => import("@/components/custom-cursor").then((mod) => ({ default: mod.CustomCursor })),
@@ -32,6 +34,10 @@ export default function Home() {
   const [showThinking, setShowThinking] = useState(false)
   const [userInput, setUserInput] = useState("")
   const [selectedConceptIndex, setSelectedConceptIndex] = useState<number | null>(null)
+  
+  // ✅ Stage history – viewing saved response on right side (same interface as submit)
+  const { saveStageResponse, getStageResponse } = useStageHistory()
+  const [viewingResponseForStage, setViewingResponseForStage] = useState<number | null>(null)
 
   const {
     isConnected,
@@ -45,6 +51,7 @@ export default function Home() {
     selectConceptWithFeedback,
     submitClarificationAnswers,
     submitImageFeedback,
+    requestBomGeneration,
   } = useWebSocket()
 
   // ✅ Select concept - INSTANT TRANSITION, NO BACKEND CALL, NO LOADING
@@ -130,6 +137,9 @@ export default function Home() {
       setIsLoading(true)
       setShowThinking(true)
 
+      // Save Stage 1 response so it can be viewed later from sidebar
+      saveStageResponse(1, description, { requirements_description: description })
+
       try {
         setUserInput(description)
         console.log('[Page] ══════════════════════════')
@@ -153,6 +163,21 @@ export default function Home() {
         setShowThinking(false)
         return
       }
+    }
+
+    // ✅ Stage 7 → Stage 8: Request BOM generation
+    if (currentStage === 7) {
+      console.log('[Page] ══════════════════════════')
+      console.log('[Page] Stage 7 → 8: Requesting BOM generation')
+      console.log('[Page] ══════════════════════════')
+      
+      setIsLoading(true)
+      
+      // Request BOM generation from backend
+      requestBomGeneration()
+      
+      // Don't move to Stage 8 yet - wait for backend response
+      return
     }
 
     // ✅ For other stages: Update stage status and progress
@@ -199,17 +224,61 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  // ✅ Capture and persist stage responses
+  useEffect(() => {
+    if (!agentState) return
+
+    // Save Stage 2 clarification questions as Stage 2 response
+    if (agentState.clarification_questions && agentState.clarification_questions.length > 0) {
+      const questionsText = agentState.clarification_questions
+        .map((q, i) => `Q${i + 1}: ${q.question}${q.hint ? `\nHint: ${q.hint}` : ''}`)
+        .join('\n\n')
+      
+      // Only save if not already saved for this session
+      const existing2 = getStageResponse(2)?.response
+      if (!existing2 || !existing2.includes(questionsText.substring(0, 50))) {
+        saveStageResponse(2, questionsText, {
+          questions: agentState.clarification_questions,
+          answers: agentState.clarification_answers,
+        })
+      }
+    }
+
+    // Save Stage 2 answers when submitted
+    if (agentState.clarification_answers) {
+      const existingStage2 = getStageResponse(2)
+      if (existingStage2 && !existingStage2.data?.answers) {
+        saveStageResponse(2, existingStage2.response, {
+          questions: agentState.clarification_questions,
+          answers: agentState.clarification_answers,
+        })
+      }
+    }
+
+    // Save Stage 3 research report
+    if (agentState.research_report) {
+      if (!getStageResponse(3)) {
+        saveStageResponse(3, agentState.research_report, {
+          report: agentState.research_report,
+        })
+      }
+    }
+
+    // ✅ Save only up to Deep Research (Stage 3). Concept Variants, Refinement, Image Generation – no save/view response.
+  }, [agentState, saveStageResponse, getStageResponse])
+
   // ✅ Monitor backend state and auto-progress stages
   useEffect(() => {
     if (!agentState) return
 
-    console.log('[Page] ━━━━━━━━━━━ Agent State Update ━━━━━━━━━━━')
+    console.log('[Page] ━━━━━━━━━━━━ Agent State Update ━━━━━━━━━━━━')
     console.log('[Page] Current frontend stage:', currentStage)
     console.log('[Page] Backend last_completed_stage:', agentState.last_completed_stage)
     console.log('[Page] Backend start_at:', agentState.start_at)
     console.log('[Page] Backend pending_user_action:', agentState.pending_user_action)
     console.log('[Page] Generated concepts:', agentState.generated_concepts?.length || 0)
     console.log('[Page] Generated images:', agentState.generated_images?.length || 0)
+    console.log('[Page] BOM markdown:', agentState.bom_markdown ? 'PRESENT' : 'NOT PRESENT')
     console.log('[Page] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
     // ✅ Stage 1 → Stage 2: Clarification questions received
@@ -358,7 +427,39 @@ export default function Home() {
       }
     }
 
-    // Stage 7 → 8: User clicks "Complete & View Next Steps" (onNext), no auto-advance.
+    // ✅ Stage 7 → Stage 8: Only when BOM markdown is received
+    if (currentStage === 7 && agentState.bom_markdown) {
+      console.log('[Page] ✓ BOM markdown received, moving to Stage 8')
+
+      setStages((prev) => {
+        const updated = [...prev]
+        const stage7 = updated.find(s => s.id === 7)
+        if (stage7) stage7.status = "completed"
+
+        if (!updated.find(s => s.id === 8)) {
+          updated.push({
+            id: 8,
+            name: "Completion Dashboard",
+            status: "in-progress",
+            unlocked: true,
+          })
+        } else {
+          const stage8 = updated.find(s => s.id === 8)
+          if (stage8) {
+            stage8.status = "in-progress"
+            stage8.unlocked = true
+          }
+        }
+
+        return updated
+      })
+
+      setCurrentStage(8)
+      setProgress(100)
+      setIsLoading(false) // ✅ Stop loading
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
 
   }, [agentState, currentStage])
 
@@ -368,6 +469,11 @@ export default function Home() {
       setCurrentStage(stageId)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
+  }
+
+  // ✅ Show saved response on right side (same interface as when you submitted)
+  const handleViewStageResponse = (stageId: number) => {
+    setViewingResponseForStage(stageId)
   }
 
   const renderStage = () => {
@@ -450,6 +556,7 @@ export default function Home() {
               onRestart={handleRestartWorkflow}
               thinkingProcess={thinkingProcess}
               showThinking={showThinking}
+              onViewResponse={handleViewStageResponse}
             />
             <main className="flex-1 overflow-y-auto overflow-x-hidden bg-white relative">
               {isLoading && currentStage === 1 && showThinking && (
@@ -457,9 +564,19 @@ export default function Home() {
                   <ThinkingLoader stage="Connecting..." />
                 </div>
               )}
-              <div className={isLoading && currentStage === 1 ? "opacity-50 pointer-events-none" : ""}>
-                {renderStage()}
-              </div>
+              {viewingResponseForStage != null ? (
+                <StageResponsePanel
+                  stageId={viewingResponseForStage}
+                  stageName={stages.find((s) => s.id === viewingResponseForStage)?.name}
+                  response={getStageResponse(viewingResponseForStage)?.response}
+                  data={getStageResponse(viewingResponseForStage)?.data}
+                  onBack={() => setViewingResponseForStage(null)}
+                />
+              ) : (
+                <div className={isLoading && currentStage === 1 ? "opacity-50 pointer-events-none" : ""}>
+                  {renderStage()}
+                </div>
+              )}
             </main>
           </div>
         </div>
