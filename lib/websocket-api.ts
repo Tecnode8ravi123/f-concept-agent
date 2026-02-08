@@ -65,6 +65,8 @@ export class WebSocketService {
   public onConnected: (() => void) | null = null
   public onDisconnected: (() => void) | null = null
   public onWorkflowComplete: ((payload: any) => void) | null = null
+  // ✅ IMPROVED: Pass image ID to callback
+  public onImageRegenerated: ((imageId?: number) => void) | null = null
 
   constructor(sessionId: string) {
     this.sessionId = sessionId
@@ -155,9 +157,10 @@ export class WebSocketService {
     }
   }
 
-  private handleMessage(data: string) {
+  private handleMessage(data: string | object) {
     try {
-      const message: IncomingMessage = JSON.parse(data)
+      const message: IncomingMessage =
+        typeof data === "string" ? JSON.parse(data) : (data as IncomingMessage)
 
       if (message.type !== 'pong') {
         console.log(`[WebSocket] ← ${message.type}`)
@@ -201,8 +204,27 @@ export class WebSocketService {
           this.onWorkflowComplete?.(message.payload)
           break
 
+        case "image_regenerated":
+          // ✅ IMPROVED: Extract image_id from payload if available
+          const imageId = message.payload?.image_id || message.payload?.target_image_id
+          console.log("[WebSocket] Image regeneration complete", imageId ? `for ID ${imageId}` : "")
+          this.onImageRegenerated?.(imageId)
+          break
+
         case "error":
-          const errorMsg = message.payload?.message || message.payload?.error || "Unknown error"
+          let errorMsg = "Unknown error"
+          
+          if (typeof message.payload === 'string') {
+            errorMsg = message.payload
+          } else if (message.payload?.message) {
+            errorMsg = message.payload.message
+          } else if (message.payload?.error) {
+            errorMsg = message.payload.error
+          } else if (typeof message.payload === 'object') {
+            errorMsg = JSON.stringify(message.payload)
+          }
+          
+          console.error("[WebSocket] Error payload:", message.payload)
           this.onError?.(errorMsg)
           break
       }
@@ -228,7 +250,7 @@ export class WebSocketService {
     }
     this.send({
       type: "action_start",
-      payload: { user_input: input },
+      payload: { user_input: input, session_id: this.sessionId },
     })
   }
 
@@ -262,16 +284,33 @@ export class WebSocketService {
     })
   }
 
-  submitImageFeedback(targetImageId: number, message: string) {
+  /**
+   * Send FLAT payload only. Backend expects primitives; sending a nested object (e.g. image_feedback: {...})
+   * causes "expected string or bytes-like object, got 'dict'" when backend uses it in string operations.
+   */
+  submitImageFeedback(targetImageId: number, message: string, promptId?: number) {
     if (!this.isConnected()) {
       this.onError?.("WebSocket not connected. Please refresh the page.")
       return
     }
+
+    if (typeof message !== "string") {
+      console.error("[WebSocket] message is not a string:", typeof message)
+      this.onError?.("Internal error: Invalid feedback format")
+      return
+    }
+
+    const feedbackMessage = message.trim() || "No feedback provided"
+
+    // FLAT payload: no nested dict. Backend can use payload.message (string) safely.
     this.send({
       type: "action_start",
       payload: {
+        feedback_id: Date.now(),
         target_image_id: targetImageId,
-        message: message.trim() || "NA",
+        message: feedbackMessage,
+        created_at: new Date().toISOString(),
+        session_id: this.sessionId,
       },
     })
   }
@@ -285,6 +324,7 @@ export class WebSocketService {
       type: "action_start",
       payload: {
         action: "generate_bom",
+        session_id: this.sessionId,
       },
     })
   }
@@ -297,10 +337,13 @@ export class WebSocketService {
       this.reconnectAttempts++
       const delay = Math.min(this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1), 30000)
 
+      console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`)
+
       setTimeout(() => {
         if (this.shouldReconnect && !this.isConnected()) {
           this.connect()
             .then(() => {
+              console.log("[WebSocket] ✓ Reconnected successfully")
               this.isReconnecting = false
               this.reconnectAttempts = 0
             })

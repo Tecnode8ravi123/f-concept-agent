@@ -3,7 +3,7 @@
  * Run: node test-workflow-type.js
  */
 
-const API_URL = process.env.API_URL || 'https://concept-agent-api.tecnod8.me';
+const API_URL = process.env.API_URL || 'http://localhost:7999';
 
 // Common workflow type variations to test
 const workflowTypes = [

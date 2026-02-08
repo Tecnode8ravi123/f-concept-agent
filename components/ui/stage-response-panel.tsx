@@ -113,7 +113,7 @@ export function StageResponsePanel({
           <Card className="p-8 md:p-10 bg-white shadow-2xl border-0 rounded-2xl">
             <div className="mb-6">
               <h2 className="text-2xl font-bold text-gray-900 mb-2">
-                Response jo aapne submit kiya tha
+                
               </h2>
               <div
                 className="h-1.5 bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 rounded-full max-w-[8rem]"
@@ -130,7 +130,7 @@ export function StageResponsePanel({
           <Card className="p-12 bg-white shadow-2xl border-0 rounded-2xl text-center">
             <p className="text-gray-500 font-medium">No response available</p>
             <p className="text-sm text-gray-400 mt-1">
-              Is stage ka response abhi save nahi hua
+              not availablenow
             </p>
             <Button variant="outline" onClick={onBack} className="mt-4">
               <ArrowLeft className="w-4 h-4 mr-2" />

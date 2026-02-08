@@ -11,6 +11,13 @@ export function useWebSocket() {
   const [currentStatus, setCurrentStatus] = useState<string>('')
   const [currentStage, setCurrentStage] = useState<string>('')
   const [sessionId, setSessionId] = useState<string | null>(null)
+  const [imageRegenerationComplete, setImageRegenerationComplete] = useState(false)
+  
+  // ✅ NEW: Track which specific image was regenerated
+  const [regeneratedImageId, setRegeneratedImageId] = useState<number | null>(null)
+  
+  // ✅ NEW: Use ref to prevent race conditions with timeout
+  const regenerationTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
   const wsServiceRef = useRef<WebSocketService | null>(null)
 
@@ -59,11 +66,76 @@ export function useWebSocket() {
               merged.push({ ...c })
             }
           }
-          return { ...state, generated_concepts: merged }
+
+          // ✅ IMPROVED: Image regeneration detection with better tracking
+          const prevImages = prevState?.generated_images || []
+          const newImages = state.generated_images || []
+
+          if (prevImages.length > 0 && newImages.length > 0) {
+            const regeneratedImages = newImages.filter((newImg: any) => {
+              const prevImg = prevImages.find((prev: any) => prev.image_id === newImg.image_id)
+              if (!prevImg) return false
+              
+              // Check both file_path and updated_at
+              const fileChanged = prevImg.file_path !== newImg.file_path
+              const timeChanged = prevImg.updated_at !== newImg.updated_at
+              
+              return fileChanged || timeChanged
+            })
+            
+            if (regeneratedImages.length > 0) {
+              console.log(
+                `[useWebSocket] ✓ ${regeneratedImages.length} image(s) regenerated:`,
+                regeneratedImages.map((img: any) => img.image_id)
+              )
+              
+              // ✅ Clear any existing timeout
+              if (regenerationTimeoutRef.current) {
+                clearTimeout(regenerationTimeoutRef.current)
+              }
+              
+              // ✅ Set the specific image ID that was regenerated
+              setRegeneratedImageId(regeneratedImages[0].image_id)
+              setImageRegenerationComplete(true)
+              
+              // ✅ Longer timeout (3 seconds) to ensure UI can react
+              regenerationTimeoutRef.current = setTimeout(() => {
+                setImageRegenerationComplete(false)
+                setRegeneratedImageId(null)
+                regenerationTimeoutRef.current = null
+              }, 3000)
+            }
+          } else if (newImages.length > prevImages.length && prevImages.length === 0) {
+            console.log("[useWebSocket] Initial images loaded:", newImages.length)
+          }
+
+          // ✅ Verify prompt-image relationship
+          if (state.image_gen_prompts && state.generated_images) {
+            const orphanedImages = state.generated_images.filter((img: any) => {
+              const hasPrompt = state.image_gen_prompts?.some(
+                (prompt: any) => prompt.prompt_id === img.prompt_id
+              )
+              return !hasPrompt
+            })
+            if (orphanedImages.length > 0) {
+              console.warn(
+                "[useWebSocket] ⚠️ Orphaned images (no matching prompt):",
+                orphanedImages.map((img: any) => img.image_id)
+              )
+            }
+          }
+
+          // ✅ Handle bom_markdown type (string or nested object)
+          const bomMarkdown =
+            typeof state.bom_markdown === "string"
+              ? state.bom_markdown
+              : (state.bom_markdown as { bom_markdown?: string } | undefined)?.bom_markdown ?? state.bom_markdown
+
+          return { ...state, generated_concepts: merged, bom_markdown: bomMarkdown }
         })
 
-        if (state.last_completed_stage) {
-          setCurrentStage(state.last_completed_stage)
+        if (state.last_completed_stage != null) {
+          setCurrentStage(String(state.last_completed_stage))
         }
       }
 
@@ -112,6 +184,29 @@ export function useWebSocket() {
         setAgentState(prev => prev ? { ...prev, workflow_complete: true } : null)
       }
 
+      // ✅ IMPROVED: Explicit image regeneration handler
+      wsService.onImageRegenerated = (imageId?: number) => {
+        console.log("[useWebSocket] ✓ Explicit image_regenerated message received", imageId)
+        
+        // ✅ Clear any existing timeout
+        if (regenerationTimeoutRef.current) {
+          clearTimeout(regenerationTimeoutRef.current)
+        }
+        
+        if (imageId) {
+          setRegeneratedImageId(imageId)
+        }
+        
+        setImageRegenerationComplete(true)
+        
+        // ✅ Longer timeout
+        regenerationTimeoutRef.current = setTimeout(() => {
+          setImageRegenerationComplete(false)
+          setRegeneratedImageId(null)
+          regenerationTimeoutRef.current = null
+        }, 3000)
+      }
+
       await wsService.connect()
 
       return newSessionId
@@ -149,14 +244,29 @@ export function useWebSocket() {
     }
 
     wsServiceRef.current.selectConceptWithFeedback(conceptIndex, feedback)
-  }, [isConnected])
+  }, [])
 
-  const submitImageFeedback = useCallback((targetImageId: number, message: string) => {
-    if (wsServiceRef.current && wsServiceRef.current.isConnected()) {
-      wsServiceRef.current.submitImageFeedback(targetImageId, message)
-    } else {
+  /**
+   * ✅ IMPROVED: Better type safety and error handling
+   */
+  const submitImageFeedback = useCallback((targetImageId: number, message: string, promptId?: number) => {
+    if (!wsServiceRef.current || !wsServiceRef.current.isConnected()) {
       console.error('[useWebSocket] ✗ Not connected')
+      return
     }
+
+    // ✅ STRICT: Only accept strings
+    if (typeof message !== 'string') {
+      console.error('[useWebSocket] 💥 ERROR: Message must be a string!', typeof message, message)
+      return
+    }
+
+    const safeMessage = message.trim() || "No feedback provided"
+
+    console.log(`[useWebSocket] Submitting image feedback for ID ${targetImageId}`)
+    console.log('[useWebSocket] Message:', safeMessage)
+    
+    wsServiceRef.current.submitImageFeedback(targetImageId, safeMessage, promptId)
   }, [])
 
   const requestBomGeneration = useCallback(() => {
@@ -168,6 +278,12 @@ export function useWebSocket() {
   }, [])
 
   const disconnect = useCallback(() => {
+    // ✅ Clear timeout on disconnect
+    if (regenerationTimeoutRef.current) {
+      clearTimeout(regenerationTimeoutRef.current)
+      regenerationTimeoutRef.current = null
+    }
+    
     if (wsServiceRef.current) {
       wsServiceRef.current.disconnect()
       wsServiceRef.current = null
@@ -177,6 +293,8 @@ export function useWebSocket() {
     setThinkingSteps([])
     setCurrentStatus('')
     setCurrentStage('')
+    setImageRegenerationComplete(false)
+    setRegeneratedImageId(null)
   }, [])
 
   useEffect(() => {
@@ -192,6 +310,8 @@ export function useWebSocket() {
     currentStatus,
     currentStage,
     sessionId,
+    imageRegenerationComplete,
+    regeneratedImageId, // ✅ NEW: Expose which image was regenerated
     connect,
     startWorkflow,
     disconnect,

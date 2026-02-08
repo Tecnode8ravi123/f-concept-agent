@@ -60,6 +60,7 @@ export interface DiagramImage {
   title: string
   imageUrl: string
   description?: string
+  prompt_id?: number
 }
 
 export interface NextStepModule {

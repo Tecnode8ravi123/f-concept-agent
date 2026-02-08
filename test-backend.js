@@ -1,12 +1,6 @@
 const https = require('https');
-const http = require('http');
 
-// Use .env / localhost:7999 – set API_BASE for different backend (e.g. concept-agent-api.tecnod8.me)
-const API_BASE = process.env.API_URL || 'http://localhost:7999';
-const isHttps = API_BASE.startsWith('https');
-const url = new URL(API_BASE);
-const API_HOST = url.hostname;
-const API_PORT = url.port || (isHttps ? 443 : 80);
+const API_HOST = 'concept-agent-api.tecnod8.me';
 const API_PATH = '/api/sessions/';
 
 function testCreateSession(payload, name) {

@@ -47,6 +47,7 @@ export function WorkflowSidebar({
 }: WorkflowSidebarProps) {
   const [expandedStages, setExpandedStages] = useState<number[]>([currentStage])
   const [isCollapsed, setIsCollapsed] = useState(false)
+  const [isHovering, setIsHovering] = useState(false)
   const { getStageResponse } = useStageHistory()
 
   const toggleExpanded = (stageId: number) => {
@@ -66,16 +67,96 @@ export function WorkflowSidebar({
       "border-r border-gray-200 bg-white flex flex-col overflow-hidden transition-all duration-300 relative",
       isCollapsed ? "w-16" : "w-80"
     )}>
-      {/* Collapse Button */}
-      <button
+      {/* Enhanced Interactive Collapse Button */}
+      <motion.button
         onClick={() => setIsCollapsed(!isCollapsed)}
-        className="absolute top-1/2 -right-4 transform -translate-y-1/2 z-10 w-8 h-16 bg-gradient-to-br from-purple-600 to-indigo-600 rounded-r-lg shadow-lg hover:from-purple-700 hover:to-indigo-700 flex items-center justify-center transition-all group"
+        onHoverStart={() => setIsHovering(true)}
+        onHoverEnd={() => setIsHovering(false)}
+        className="absolute top-1/2 -right-4 transform -translate-y-1/2 z-10 group"
+        whileHover={{ scale: 1.05 }}
+        whileTap={{ scale: 0.95 }}
       >
-        <ChevronLeft className={cn(
-          "w-5 h-5 text-white transition-transform duration-300",
-          isCollapsed && "rotate-180"
-        )} />
-      </button>
+        {/* Animated Background */}
+        <motion.div
+          className="w-8 h-16 bg-gradient-to-br from-purple-600 to-indigo-600 rounded-r-lg shadow-lg flex items-center justify-center relative overflow-hidden"
+          animate={{
+            boxShadow: isHovering 
+              ? "0 10px 25px -5px rgba(139, 92, 246, 0.5), 0 8px 10px -6px rgba(139, 92, 246, 0.5)"
+              : "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)"
+          }}
+          transition={{ duration: 0.2 }}
+        >
+          {/* Shimmer Effect on Hover */}
+          <motion.div
+            className="absolute inset-0 bg-gradient-to-r from-transparent via-white to-transparent opacity-0"
+            animate={{
+              opacity: isHovering ? [0, 0.3, 0] : 0,
+              x: isHovering ? [-100, 100] : -100,
+            }}
+            transition={{
+              duration: 0.6,
+              repeat: isHovering ? Infinity : 0,
+              repeatDelay: 0.5,
+            }}
+          />
+
+          {/* Pulsing Ring on Hover */}
+          <AnimatePresence>
+            {isHovering && (
+              <motion.div
+                className="absolute inset-0 border-2 border-white rounded-r-lg"
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: [0.5, 0], scale: [0.8, 1.2] }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 1, repeat: Infinity }}
+              />
+            )}
+          </AnimatePresence>
+
+          {/* Icon with Enhanced Animation */}
+          <motion.div
+            animate={{
+              rotate: isCollapsed ? 180 : 0,
+              x: isHovering ? (isCollapsed ? 2 : -2) : 0,
+            }}
+            transition={{ 
+              type: "spring", 
+              stiffness: 200, 
+              damping: 20 
+            }}
+          >
+            <ChevronLeft className="w-5 h-5 text-white relative z-10" />
+          </motion.div>
+
+          {/* Tooltip */}
+          <AnimatePresence>
+            {isHovering && (
+              <motion.div
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: -8 }}
+                exit={{ opacity: 0, x: -10 }}
+                className={cn(
+                  "absolute right-full mr-2 top-1/2 -translate-y-1/2 whitespace-nowrap",
+                  "px-2 py-1 rounded text-xs font-medium text-white bg-gray-900 shadow-lg"
+                )}
+              >
+                {isCollapsed ? "Expand" : "Collapse"}
+                {/* Tooltip Arrow */}
+                <div className="absolute right-[-4px] top-1/2 -translate-y-1/2 w-0 h-0 border-t-4 border-t-transparent border-b-4 border-b-transparent border-l-4 border-l-gray-900" />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
+
+        {/* Click Ripple Effect */}
+        <motion.div
+          className="absolute inset-0 bg-white rounded-r-lg"
+          initial={{ scale: 0, opacity: 0.5 }}
+          animate={{ scale: 0, opacity: 0 }}
+          key={`ripple-${isCollapsed}`}
+          transition={{ duration: 0.4 }}
+        />
+      </motion.button>
 
       {!isCollapsed ? (
         <>

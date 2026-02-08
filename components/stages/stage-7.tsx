@@ -10,7 +10,7 @@ import { robotVariants } from "@/lib/variants-data"
 import type { DiagramImage } from "@/lib/types"
 import type { AgentState } from "@/lib/websocket-types"
 import { API_BASE_URL } from "@/lib/config"
-import { Check, Pencil, Save, ChevronLeft, ChevronRight, X, ZoomIn, Grid3x3, Maximize2, Loader2, ImageOff } from "lucide-react"
+import { Check, Pencil, Save, ChevronLeft, ChevronRight, X, ZoomIn, Grid3x3, Maximize2, Loader2, ImageOff, CheckCircle2 } from "lucide-react"
 import { useState, useEffect } from "react"
 import Image from "next/image"
 import MDEditor from '@uiw/react-md-editor'
@@ -20,7 +20,9 @@ interface Stage7Props {
   onNext: () => void
   selectedConceptIndex?: number | null
   agentState?: AgentState | null
-  submitImageFeedback: (targetImageId: number, message: string) => void
+  submitImageFeedback: (targetImageId: number, message: string, promptId?: number) => void
+  imageRegenerationComplete?: boolean
+  regeneratedImageId?: number | null  // ✅ NEW: Know which specific image regenerated
 }
 
 export function Stage7FinalConcept({
@@ -28,6 +30,8 @@ export function Stage7FinalConcept({
   selectedConceptIndex,
   agentState,
   submitImageFeedback,
+  imageRegenerationComplete = false,
+  regeneratedImageId = null,
 }: Stage7Props) {
   const selectedIndex = selectedConceptIndex ?? 0
   const selectedVariant = robotVariants[selectedIndex]
@@ -64,9 +68,10 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
   const [isRegenerating, setIsRegenerating] = useState(false)
   const [selectedDiagramIndex, setSelectedDiagramIndex] = useState<number | null>(null)
   const [isLoadingDiagrams, setIsLoadingDiagrams] = useState(false)
+  const [regeneratingImageId, setRegeneratingImageId] = useState<number | null>(null)
   
-  // ✅ Progressive image loading states
-  const [loadedImages, setLoadedImages] = useState<Set<string>>(new Set())
+  // ✅ NEW: Success feedback state
+  const [showSuccessMessage, setShowSuccessMessage] = useState(false)
 
   const apiBase = API_BASE_URL
 
@@ -78,20 +83,53 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
       return
     }
     setIsLoadingDiagrams(false)
-    const wsImages: DiagramImage[] = agentState.generated_images.map((img) => {
-      let url = img.file_path
+    const wsImages: DiagramImage[] = agentState.generated_images.map((img: any) => {
+      let url = img.file_path || ""
       if (!url.startsWith("http")) {
         url = url.startsWith("artifacts/") ? `${apiBase}/${url}` : `${apiBase}${url.startsWith("/") ? "" : "/"}${url}`
       }
+      const t = img.updated_at || Date.now()
+      url = `${url}${url.includes("?") ? "&" : "?"}t=${t}`
       return {
-        id: String(img.image_id),
-        title: img.title,
+        id: String(img.image_id ?? 0),
+        title: img.title || "",
         imageUrl: url,
         description: img.brief_description || img.detailed_description || "",
+        prompt_id: img.prompt_id,
       }
     })
     setDiagrams(wsImages)
   }, [agentState?.generated_images, apiBase])
+
+  // ✅ IMPROVED: Handle regeneration completion with specific image tracking
+  useEffect(() => {
+    if (imageRegenerationComplete && isRegenerating) {
+      console.log("[Stage7] Image regeneration detected")
+      
+      // ✅ Check if the regenerated image matches the one we're editing
+      const editingImageId = editingDiagram ? parseInt(editingDiagram.id) : null
+      const matchesEditingImage = regeneratedImageId === editingImageId
+      
+      console.log("[Stage7] Editing image ID:", editingImageId)
+      console.log("[Stage7] Regenerated image ID:", regeneratedImageId)
+      console.log("[Stage7] Match:", matchesEditingImage)
+      
+      if (matchesEditingImage) {
+        // ✅ Close dialog and reset state
+        setIsRegenerating(false)
+        setEditingDiagram(null)
+        setImageFeedback("")
+        setRegeneratingImageId(null)
+        
+        // ✅ Show success message
+        setShowSuccessMessage(true)
+        setTimeout(() => setShowSuccessMessage(false), 4000)
+      } else {
+        // Still regenerating, but not our image yet
+        console.log("[Stage7] Different image regenerated, waiting for ours...")
+      }
+    }
+  }, [imageRegenerationComplete, isRegenerating, editingDiagram, regeneratedImageId])
 
   const handleSave = () => {
     setIsEditing(false)
@@ -100,20 +138,46 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
   const handleEditDiagram = (diagram: DiagramImage) => {
     setEditingDiagram(diagram)
     setImageFeedback("")
+    setIsRegenerating(false)
   }
 
+  // ✅ IMPROVED: Better validation and error handling
   const handleRegenerateImage = () => {
-    if (editingDiagram && imageFeedback.trim() && submitImageFeedback) {
-      setIsRegenerating(true)
-      const imageId = parseInt(editingDiagram.id) || 0
-      submitImageFeedback(imageId, imageFeedback)
-      
-      setTimeout(() => {
-        setIsRegenerating(false)
-        setEditingDiagram(null)
-        setImageFeedback("")
-      }, 2000)
+    if (!editingDiagram || !submitImageFeedback) {
+      console.error("[Stage7] Missing editingDiagram or submitImageFeedback")
+      return
     }
+
+    const feedbackText = imageFeedback.trim()
+    if (!feedbackText) {
+      console.warn("[Stage7] No feedback text provided")
+      return
+    }
+
+    const imageId = parseInt(editingDiagram.id, 10)
+    if (isNaN(imageId) || imageId < 0) {
+      console.error("[Stage7] Invalid image ID:", editingDiagram.id ?? "unknown")
+      return
+    }
+
+    console.log("[Stage7] ══════════════════════════════════")
+    console.log("[Stage7] Submitting image feedback")
+    console.log("[Stage7] Image ID:", imageId)
+    console.log("[Stage7] Feedback:", feedbackText)
+    console.log("[Stage7] Prompt ID:", editingDiagram.prompt_id)
+    console.log("[Stage7] ══════════════════════════════════")
+
+    // ✅ STRICT TYPE CHECK
+    if (typeof feedbackText !== "string") {
+      console.error("[Stage7] 💥 CRITICAL: feedbackText is not a string!")
+      return
+    }
+
+    setIsRegenerating(true)
+    setRegeneratingImageId(imageId)
+    
+    // ✅ Pass ONLY the string message
+    submitImageFeedback(imageId, feedbackText, editingDiagram.prompt_id)
   }
 
   const handlePrevDiagram = () => {
@@ -126,11 +190,6 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
     if (selectedDiagramIndex !== null && selectedDiagramIndex < diagrams.length - 1) {
       setSelectedDiagramIndex(selectedDiagramIndex + 1)
     }
-  }
-
-  // ✅ Track image load completion
-  const handleImageLoad = (imageId: string) => {
-    setLoadedImages(prev => new Set(prev).add(imageId))
   }
 
   const containerVariants = {
@@ -172,6 +231,26 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
+      {/* ✅ Success Message Toast */}
+      <AnimatePresence>
+        {showSuccessMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: -50 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -50 }}
+            className="fixed top-4 right-4 z-50"
+          >
+            <Card className="p-4 bg-gradient-to-r from-green-600 to-emerald-600 text-white shadow-2xl border-0 flex items-center gap-3">
+              <CheckCircle2 className="w-6 h-6" />
+              <div>
+                <p className="font-bold">Image Regenerated Successfully!</p>
+                <p className="text-sm text-green-100">Your updated diagram is now ready.</p>
+              </div>
+            </Card>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <header className="border-b border-gray-200 bg-white/80 backdrop-blur-md px-6 py-4 sticky top-0 z-10">
         <div className="flex items-center justify-between max-w-7xl mx-auto">
           <div className="flex items-center gap-3">
@@ -256,7 +335,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
             )}
 
             <div className="space-y-8">
-              {/* Technical Diagrams Section - Progressive Loading */}
+              {/* Technical Diagrams Section */}
               <motion.section
                 initial="hidden"
                 animate="visible"
@@ -278,13 +357,13 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                   </div>
                 </div>
 
-                {/* ✅ Progressive Image Loading Grid */}
+                {/* Image Grid */}
                 <motion.div 
                   className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
                   variants={containerVariants}
                 >
                   {diagrams.map((diagram, index) => {
-                    const isLoaded = loadedImages.has(diagram.id)
+                    const isThisImageRegenerating = regeneratingImageId === parseInt(diagram.id)
                     
                     return (
                       <motion.div
@@ -294,41 +373,55 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                       >
                         <Card className="overflow-hidden border-2 border-gray-200 hover:border-indigo-400 hover:shadow-2xl transition-all duration-300 group bg-white rounded-xl">
                           <div
-                            className="relative aspect-video bg-gradient-to-br from-gray-100 to-gray-200 cursor-pointer overflow-hidden rounded-xl"
-                            onClick={() => setSelectedDiagramIndex(index)}
+                            className="relative aspect-video bg-gray-100 cursor-pointer overflow-hidden rounded-xl"
+                            onClick={() => !isThisImageRegenerating && setSelectedDiagramIndex(index)}
                           >
-                            {/* Placeholder - Stage 4 jaisa thumbnail style, jab tak image load na ho */}
-                            {!isLoaded && (
-                              <div className="absolute inset-0 flex flex-col items-center justify-center z-10">
+                            {diagram.imageUrl ? (
+                              <Image
+                                src={diagram.imageUrl}
+                                alt={diagram.title}
+                                fill
+                                className="object-cover"
+                                sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                                unoptimized
+                                loading="eager"
+                                key={diagram.imageUrl} // Force re-render on URL change
+                              />
+                            ) : (
+                              <div className="absolute inset-0 flex flex-col items-center justify-center">
                                 <ImageOff className="w-12 h-12 text-gray-400 mb-2" />
                                 <p className="text-gray-500 text-sm">Image loading...</p>
                               </div>
                             )}
                             
-                            <Image
-                              src={diagram.imageUrl || "/placeholder.svg"}
-                              alt={diagram.title}
-                              fill
-                              className={`object-cover transition-opacity duration-500 ${
-                                isLoaded ? 'opacity-100' : 'opacity-0'
-                              }`}
-                              onLoad={() => handleImageLoad(diagram.id)}
-                              loading="lazy"
-                            />
-                            
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/0 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                              <div className="absolute bottom-0 left-0 right-0 p-4 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-300">
-                                <div className="flex items-center gap-2 text-white">
-                                  <Maximize2 className="w-5 h-5" />
-                                  <span className="text-sm font-medium">Click to expand</span>
+                            {/* Regenerating overlay */}
+                            {isThisImageRegenerating && (
+                              <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-10">
+                                <div className="text-center">
+                                  <Loader2 className="w-12 h-12 text-white mx-auto mb-2 animate-spin" />
+                                  <p className="text-white text-sm font-medium">Regenerating...</p>
+                                  <p className="text-white/70 text-xs mt-1">Processing your feedback</p>
                                 </div>
                               </div>
-                            </div>
-                            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                              <div className="bg-white/20 backdrop-blur-sm rounded-full p-4">
-                                <ZoomIn className="w-8 h-8 text-white drop-shadow-lg" />
-                              </div>
-                            </div>
+                            )}
+                            
+                            {!isThisImageRegenerating && (
+                              <>
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/0 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                                  <div className="absolute bottom-0 left-0 right-0 p-4 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-300">
+                                    <div className="flex items-center gap-2 text-white">
+                                      <Maximize2 className="w-5 h-5" />
+                                      <span className="text-sm font-medium">Click to expand</span>
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                                  <div className="bg-white/20 backdrop-blur-sm rounded-full p-4">
+                                    <ZoomIn className="w-8 h-8 text-white drop-shadow-lg" />
+                                  </div>
+                                </div>
+                              </>
+                            )}
                             
                             {/* Badge */}
                             <div className="absolute top-3 left-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-3 py-1 rounded-full text-xs font-bold shadow-lg">
@@ -349,10 +442,11 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                                 e.stopPropagation()
                                 handleEditDiagram(diagram)
                               }}
-                              className="w-full hover:bg-indigo-50 hover:border-indigo-300 transition-colors"
+                              disabled={isThisImageRegenerating}
+                              className="w-full hover:bg-indigo-50 hover:border-indigo-300 transition-colors disabled:opacity-50"
                             >
                               <Pencil className="w-3.5 h-3.5 mr-1.5" />
-                              Edit Image
+                              {isThisImageRegenerating ? "Regenerating..." : "Edit Image"}
                             </Button>
                           </div>
                         </Card>
@@ -362,7 +456,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                 </motion.div>
               </motion.section>
 
-              {/* ✅ Button triggers BOM generation */}
+              {/* BOM Generation Button */}
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -380,7 +474,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
           </Card>
         </motion.div>
       </div>
-
+      
       {/* Full Screen Image Viewer Dialog */}
       <AnimatePresence>
         {selectedDiagramIndex !== null && (
@@ -439,6 +533,7 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                       fill
                       className="object-contain"
                       priority
+                      key={diagrams[selectedDiagramIndex].id}
                     />
                   </div>
 
@@ -501,8 +596,16 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
         )}
       </AnimatePresence>
 
-      {/* Edit Image Dialog */}
-      <Dialog open={!!editingDiagram} onOpenChange={() => { setEditingDiagram(null); setImageFeedback(""); }}>
+      {/* Edit Image Dialog - ✅ Improved with better feedback */}
+      <Dialog 
+        open={!!editingDiagram} 
+        onOpenChange={(open) => {
+          if (!open && !isRegenerating) {
+            setEditingDiagram(null)
+            setImageFeedback("")
+          }
+        }}
+      >
         <DialogContent className="max-w-5xl rounded-xl p-6">
           <DialogHeader className="pb-4">
             <DialogTitle className="text-xl font-semibold">Edit Image: {editingDiagram?.title}</DialogTitle>
@@ -515,7 +618,27 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                   alt={editingDiagram.title}
                   fill
                   className="object-contain p-4"
+                  key={editingDiagram.id}
                 />
+                
+                {/* Regenerating overlay */}
+                {isRegenerating && (
+                  <div className="absolute inset-0 bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center z-10">
+                    <Loader2 className="w-16 h-16 text-indigo-600 mx-auto mb-4 animate-spin" />
+                    <h3 className="text-xl font-bold text-gray-900 mb-2">Regenerating Image...</h3>
+                    <p className="text-gray-600 text-center max-w-md mb-4">
+                      AI is processing your feedback and generating a new version of this image. This may take 20-40 seconds.
+                    </p>
+                    <div className="flex gap-2">
+                      <div className="w-2 h-2 bg-indigo-600 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
+                      <div className="w-2 h-2 bg-indigo-600 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
+                      <div className="w-2 h-2 bg-indigo-600 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
+                    </div>
+                    <p className="text-xs text-gray-500 mt-4">
+                      The dialog will close automatically when complete
+                    </p>
+                  </div>
+                )}
               </div>
             )}
             
@@ -526,26 +649,42 @@ ${finalConcept.specifications[1].items.map(item => `- ${item}`).join('\n')}
                 onChange={(e) => setImageFeedback(e.target.value)}
                 placeholder="Example: Add safety guards, change the color scheme to blue, increase arrow sizes, add dimension labels..."
                 className="min-h-[100px] text-base border-2 focus:border-indigo-400 rounded-lg resize-none"
+                disabled={isRegenerating}
               />
+              <p className="text-xs text-gray-500 mt-2">
+                💡 Tip: Be specific about what you want changed for best results
+              </p>
             </div>
           </div>
           <div className="flex gap-3 mt-4">
             <Button 
               variant="outline" 
               size="lg"
-              onClick={() => { setEditingDiagram(null); setImageFeedback(""); }}
+              onClick={() => {
+                if (!isRegenerating) {
+                  setEditingDiagram(null)
+                  setImageFeedback("")
+                }
+              }}
               disabled={isRegenerating}
               className="flex-1 bg-transparent"
             >
-              Cancel
+              {isRegenerating ? "Processing..." : "Cancel"}
             </Button>
             <Button 
               size="lg"
               onClick={handleRegenerateImage}
               disabled={!imageFeedback.trim() || isRegenerating}
-              className="flex-1 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700"
+              className="flex-1 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 disabled:opacity-50"
             >
-              {isRegenerating ? "Regenerating..." : "Regenerate Image"}
+              {isRegenerating ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Regenerating...
+                </>
+              ) : (
+                "Regenerate Image"
+              )}
             </Button>
           </div>
         </DialogContent>

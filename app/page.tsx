@@ -39,6 +39,9 @@ export default function Home() {
   const { saveStageResponse, getStageResponse } = useStageHistory()
   const [viewingResponseForStage, setViewingResponseForStage] = useState<number | null>(null)
 
+  // ✅ Stage 7 → 8: Only transition when user has clicked "Complete & Generate BOM Report"
+  const [userRequestedBomGeneration, setUserRequestedBomGeneration] = useState(false)
+
   const {
     isConnected,
     agentState,
@@ -54,24 +57,14 @@ export default function Home() {
     requestBomGeneration,
   } = useWebSocket()
 
-  // ✅ Select concept - INSTANT TRANSITION, NO BACKEND CALL, NO LOADING
-  const handleSelectConcept = (conceptIndex: number) => {
-    console.log('[Page] ══════════════════════════')
+  // ✅ Select concept - instant UI, then notify backend (feedback optional)
+  const handleSelectConcept = (conceptIndex: number, feedback?: string) => {
     console.log('[Page] ✓ Concept selected:', conceptIndex)
-    console.log('[Page] → Saving locally')
-    console.log('[Page] → Moving to Stage 6 INSTANTLY')
-    console.log('[Page] → NO backend call')
-    console.log('[Page] → NO loading indicator')
-    console.log('[Page] ══════════════════════════')
 
-    // ✅ Save selected concept locally
     setSelectedConceptIndex(conceptIndex)
-
-    // ✅ Ensure NO loading state
     setIsLoading(false)
     setShowThinking(false)
 
-    // ✅ Move to Stage 6 immediately
     setStages(prev => {
       const updated = [...prev]
       const stage4 = updated.find(s => s.id === 4)
@@ -91,17 +84,24 @@ export default function Home() {
           stage6.unlocked = true
         }
       }
-
       return updated
     })
 
     setCurrentStage(6)
     setProgress((4 / 6) * 100)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+
+    if (feedback?.trim()) {
+      selectConceptWithFeedback(conceptIndex, feedback.trim())
+    } else {
+      selectConceptWithFeedback(conceptIndex, "NA")
+    }
+
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   const handleStartWorkflow = async () => {
     setIsLoading(true)
+    setUserRequestedBomGeneration(false)
     try {
       const mockProjectId = `project-${Date.now()}`
       setProjectId(mockProjectId)
@@ -119,6 +119,7 @@ export default function Home() {
   const handleRestartWorkflow = async () => {
     setIsLoading(true)
     disconnect()
+    setUserRequestedBomGeneration(false)
 
     const mockProjectId = `project-${Date.now()}`
     setProjectId(mockProjectId)
@@ -165,18 +166,19 @@ export default function Home() {
       }
     }
 
-    // ✅ Stage 7 → Stage 8: Request BOM generation
+    // ✅ Stage 7 → Stage 8: Request BOM generation (user must click button first)
     if (currentStage === 7) {
-      console.log('[Page] ══════════════════════════')
-      console.log('[Page] Stage 7 → 8: Requesting BOM generation')
-      console.log('[Page] ══════════════════════════')
-      
+      console.log("[Page] Requesting BOM generation...")
+      setUserRequestedBomGeneration(true)
       setIsLoading(true)
-      
-      // Request BOM generation from backend
       requestBomGeneration()
-      
-      // Don't move to Stage 8 yet - wait for backend response
+
+      // Safety timeout: clear loading after 30s if backend doesn't respond
+      setTimeout(() => {
+        console.warn("[Page] ⚠️ BOM generation timeout (30s)")
+        setIsLoading(false)
+      }, 30000)
+
       return
     }
 
@@ -278,7 +280,9 @@ export default function Home() {
     console.log('[Page] Backend pending_user_action:', agentState.pending_user_action)
     console.log('[Page] Generated concepts:', agentState.generated_concepts?.length || 0)
     console.log('[Page] Generated images:', agentState.generated_images?.length || 0)
+    // ✅ FIXED: Direct access
     console.log('[Page] BOM markdown:', agentState.bom_markdown ? 'PRESENT' : 'NOT PRESENT')
+    console.log('[Page] User requested BOM:', userRequestedBomGeneration)
     console.log('[Page] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
     // ✅ Stage 1 → Stage 2: Clarification questions received
@@ -427,9 +431,10 @@ export default function Home() {
       }
     }
 
-    // ✅ Stage 7 → Stage 8: Only when BOM markdown is received
-    if (currentStage === 7 && agentState.bom_markdown) {
-      console.log('[Page] ✓ BOM markdown received, moving to Stage 8')
+    // ✅ Stage 7 → Stage 8: Only when user clicked button AND BOM markdown received
+    const hasBomMarkdown = !!agentState.bom_markdown  // ✅ FIXED: Direct access
+    if (currentStage === 7 && userRequestedBomGeneration && hasBomMarkdown) {
+      console.log('[Page] ✓ User requested BOM + BOM markdown received, moving to Stage 8')
 
       setStages((prev) => {
         const updated = [...prev]
@@ -461,7 +466,7 @@ export default function Home() {
       return
     }
 
-  }, [agentState, currentStage])
+  }, [agentState, currentStage, userRequestedBomGeneration])
 
   const handleStageChange = (stageId: number) => {
     const stage = stages.find((s) => s.id === stageId)

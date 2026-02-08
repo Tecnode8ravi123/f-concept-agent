@@ -364,6 +364,7 @@ function RenderStage7Response({ data }: { data?: any }) {
     url?: string
     file_path?: string
     image_id?: number
+    updated_at?: string | number
     title?: string
     brief_description?: string
     detailed_description?: string
@@ -374,10 +375,12 @@ function RenderStage7Response({ data }: { data?: any }) {
   const apiBase = API_BASE_URL
 
   const getImageUrl = (img: (typeof images)[0]) => {
-    const raw = img.file_path ?? img.url
+    const raw = img.file_path
     if (!raw) return ""
-    if (raw.startsWith("http")) return raw
-    return raw.startsWith("artifacts/") ? `${apiBase}/${raw}` : `${apiBase}${raw.startsWith("/") ? "" : "/"}${raw}`
+    let url = raw.startsWith("http") ? raw : raw.startsWith("artifacts/") ? `${apiBase}/${raw}` : `${apiBase}${raw.startsWith("/") ? "" : "/"}${raw}`
+    const t = img.updated_at ?? Date.now()
+    url = `${url}${url.includes("?") ? "&" : "?"}t=${t}`
+    return url
   }
 
   const getTitle = (img: (typeof images)[0], i: number) =>
@@ -409,7 +412,7 @@ function RenderStage7Response({ data }: { data?: any }) {
           const description = getDescription(img)
           return (
             <Card
-              key={i}
+              key={img.image_id ?? i}
               className="overflow-hidden border-2 border-gray-200 hover:border-indigo-400 hover:shadow-xl transition-all duration-300 bg-white rounded-xl"
             >
               <div className="relative aspect-video bg-gradient-to-br from-gray-100 to-gray-200 overflow-hidden">
@@ -420,6 +423,7 @@ function RenderStage7Response({ data }: { data?: any }) {
                     fill
                     className="object-contain p-2"
                     unoptimized
+                    key={img.image_id ?? i}
                   />
                 ) : (
                   <div className="absolute inset-0 flex items-center justify-center">
